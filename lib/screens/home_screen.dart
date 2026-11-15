@@ -253,7 +253,7 @@ class _HomeScreenState extends State<HomeScreen> {
       case HomeTab.matching:
         _openMatching();
       case HomeTab.account:
-        _openAccountSheet();
+        _openProfile();
     }
   }
 
@@ -278,47 +278,10 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Future<void> _openAccountSheet() async {
-    final action = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      backgroundColor: ReportColors.surface,
-      builder: (sheetContext) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ListTile(
-              key: const Key('account-my-reports'),
-              leading: const Icon(Icons.assignment_outlined),
-              title: const Text('Laporan Saya'),
-              subtitle: const Text('Kelola, perpanjang, atau tutup laporan'),
-              onTap: () => Navigator.pop(sheetContext, 'reports'),
-            ),
-            ListTile(
-              key: const Key('account-logout'),
-              leading: const Icon(Icons.logout, color: ReportColors.lost),
-              title: const Text(
-                'Keluar',
-                style: TextStyle(color: ReportColors.lost),
-              ),
-              onTap: () => Navigator.pop(sheetContext, 'logout'),
-            ),
-          ],
-        ),
-      ),
-    );
-    if (!mounted) return;
-    switch (action) {
-      case 'reports':
-        await _openMyReports();
-      case 'logout':
-        AppSession.signOut();
-        Navigator.pushNamedAndRemoveUntil<void>(
-          context,
-          AppRoutes.login,
-          (route) => false,
-        );
-    }
+  Future<void> _openProfile() async {
+    await Navigator.pushNamed<void>(context, AppRoutes.profile);
+    // Nama tampilan atau laporan bisa berubah dari halaman Profil.
+    if (mounted) _reloadFromRepository();
   }
 
   // ---------------------------------------------------------------- Teks
@@ -331,21 +294,9 @@ class _HomeScreenState extends State<HomeScreen> {
     return 'Selamat malam,';
   }
 
-  /// Nama tampilan dari bagian depan email kampus.
-  String get _displayName {
-    final email = AppSession.email;
-    if (email == null || !email.contains('@')) return 'Sivitas Unand';
-    final local = email.split('@').first.replaceAll(RegExp(r'[._-]+'), ' ');
-    final words = local.split(' ').where((word) => word.isNotEmpty);
-    if (words.isEmpty) return 'Sivitas Unand';
-    return words.map((w) => w[0].toUpperCase() + w.substring(1)).join(' ');
-  }
-
-  String get _initials {
-    final words = _displayName.split(' ');
-    final letters = words.take(2).map((w) => w.isEmpty ? '' : w[0]);
-    return letters.join().toUpperCase();
-  }
+  /// Nama & inisial dari sesi (bisa diubah di halaman Profil).
+  String get _displayName => AppSession.displayName;
+  String get _initials => AppSession.initials;
 
   static String _relativeTime(Item item) {
     final time = item.createdAt ?? item.eventDate;

@@ -1,7 +1,5 @@
 import 'package:flutter/material.dart';
 
-import 'package:find_it/screens/onboarding_screen.dart';
-import 'package:find_it/screens/splash_screen.dart';
 import 'package:find_it/models/item.dart';
 import 'package:find_it/screens/add_report_screen.dart';
 import 'package:find_it/screens/campus_location_picker_screen.dart';
@@ -14,7 +12,10 @@ import 'package:find_it/screens/map_discovery_screen.dart';
 import 'package:find_it/screens/matching_screen.dart';
 import 'package:find_it/screens/my_reports_screen.dart';
 import 'package:find_it/screens/not_found_screen.dart';
+import 'package:find_it/screens/onboarding_screen.dart';
+import 'package:find_it/screens/profile_screen.dart';
 import 'package:find_it/screens/register_screen.dart';
+import 'package:find_it/screens/splash_screen.dart';
 import 'package:find_it/services/matching_service.dart';
 
 class AppRoutes {
@@ -34,6 +35,7 @@ class AppRoutes {
   static const String register = '/register';
   static const String mapDiscovery = '/peta-discovery';
   static const String locationPicker = '/lokasi/pilih';
+  static const String profile = '/profil';
 
   static Route<dynamic>? onGenerateRoute(RouteSettings settings) {
     switch (settings.name) {
@@ -112,6 +114,11 @@ class AppRoutes {
       case myReports:
         return MaterialPageRoute<void>(
           builder: (_) => const MyReportsScreen(),
+          settings: settings,
+        );
+      case profile:
+        return MaterialPageRoute<void>(
+          builder: (_) => const ProfileScreen(),
           settings: settings,
         );
       // ----------------------------------------------------------------
