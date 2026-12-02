@@ -1,8 +1,8 @@
-import 'package:flutter_test/flutter_test.dart';
+﻿import 'package:flutter_test/flutter_test.dart';
 
-import 'package:find_it/data/item_repository.dart';
-import 'package:find_it/models/item.dart';
-import 'package:find_it/services/matching_service.dart';
+import 'package:find_it/core/data/item_repository.dart';
+import 'package:find_it/core/models/item.dart';
+import 'package:find_it/modules/matching_claim/services/matching_service.dart';
 
 /// Memastikan operasi Modul 1 tetap selaras dengan MatchingService (Modul 3)
 /// yang berbagi daftar `items` yang sama.

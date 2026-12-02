@@ -1,7 +1,7 @@
-import 'package:flutter_test/flutter_test.dart';
+﻿import 'package:flutter_test/flutter_test.dart';
 
-import 'package:find_it/domain/report_rules.dart';
-import 'package:find_it/models/item.dart';
+import 'package:find_it/modules/reporting/domain/report_rules.dart';
+import 'package:find_it/core/models/item.dart';
 
 Item _item({
   String id = 'a',
@@ -32,7 +32,7 @@ void main() {
   final now = DateTime(2026, 11, 13, 12);
 
   group('validasi input', () {
-    test('nama barang 3–60 karakter', () {
+    test('nama barang 3â€“60 karakter', () {
       expect(ReportRules.validateName(''), isNotNull);
       expect(ReportRules.validateName('HP'), isNotNull);
       expect(ReportRules.validateName('Tas'), isNull);
@@ -91,7 +91,7 @@ void main() {
   });
 
   group('foto Found (FR-R11)', () {
-    test('harus dari kamera dan ≤ 30 menit', () {
+    test('harus dari kamera dan â‰¤ 30 menit', () {
       expect(
         ReportRules.validateFoundPhoto(takenAt: null, now: now),
         isNotNull,
@@ -112,8 +112,8 @@ void main() {
       );
     });
 
-    test('lokasi foto ≤ 500 m dari titik laporan', () {
-      // ±0,01° lintang ≈ 1,1 km.
+    test('lokasi foto â‰¤ 500 m dari titik laporan', () {
+      // Â±0,01Â° lintang â‰ˆ 1,1 km.
       expect(
         ReportRules.validateFoundPhoto(
           takenAt: now,

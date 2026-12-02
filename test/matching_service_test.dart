@@ -1,8 +1,8 @@
-import 'package:flutter_test/flutter_test.dart';
-import 'package:find_it/models/claim.dart';
-import 'package:find_it/models/item.dart';
-import 'package:find_it/models/match.dart';
-import 'package:find_it/services/matching_service.dart';
+﻿import 'package:flutter_test/flutter_test.dart';
+import 'package:find_it/modules/matching_claim/models/claim.dart';
+import 'package:find_it/core/models/item.dart';
+import 'package:find_it/modules/matching_claim/models/match.dart';
+import 'package:find_it/modules/matching_claim/services/matching_service.dart';
 
 void main() {
   const claimantId = 'user:claimant@student.unand.ac.id';

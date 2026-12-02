@@ -1,8 +1,8 @@
-import 'package:flutter_test/flutter_test.dart';
+﻿import 'package:flutter_test/flutter_test.dart';
 import 'package:latlong2/latlong.dart';
-import 'package:find_it/models/item.dart';
-import 'package:find_it/services/location_service.dart';
-import 'package:find_it/utils/campus_locations.dart';
+import 'package:find_it/core/models/item.dart';
+import 'package:find_it/modules/location_discovery/services/location_service.dart';
+import 'package:find_it/modules/location_discovery/utils/campus_locations.dart';
 
 void main() {
   group('CampusLocations & Coordinates Tests (Modul 2)', () {

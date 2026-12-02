@@ -1,9 +1,9 @@
-import 'package:flutter_test/flutter_test.dart';
+﻿import 'package:flutter_test/flutter_test.dart';
 
-import 'package:find_it/data/item_repository.dart';
-import 'package:find_it/domain/report_rules.dart';
-import 'package:find_it/models/item.dart';
-import 'package:find_it/services/report_notification_service.dart';
+import 'package:find_it/core/data/item_repository.dart';
+import 'package:find_it/modules/reporting/domain/report_rules.dart';
+import 'package:find_it/core/models/item.dart';
+import 'package:find_it/modules/matching_claim/services/report_notification_service.dart';
 
 Item _newReport(String id, {String owner = 'user:me', bool isFound = false}) {
   return Item(
