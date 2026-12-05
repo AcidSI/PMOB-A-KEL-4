@@ -1,34 +1,62 @@
 ﻿import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:find_it/core/data/app_data.dart';
 import 'package:find_it/core/data/item_repository.dart';
-import 'package:find_it/modules/reporting/domain/report_rules.dart';
 import 'package:find_it/core/models/item.dart';
 import 'package:find_it/core/routes/app_routes.dart';
 import 'package:find_it/core/services/app_session.dart';
+import 'package:find_it/modules/matching_claim/models/claim.dart';
+import 'package:find_it/modules/matching_claim/models/match.dart';
+import 'package:find_it/modules/matching_claim/screens/claim_screens.dart';
+import 'package:find_it/modules/matching_claim/services/matching_service.dart';
+import 'package:find_it/modules/reporting/domain/report_rules.dart';
 import 'package:find_it/modules/reporting/widgets/report_actions.dart';
 import 'package:find_it/modules/reporting/widgets/report_components.dart';
 import 'package:find_it/modules/reporting/widgets/report_theme.dart';
+import 'package:find_it/widgets/detail/detail_hero.dart';
+import 'package:find_it/widgets/detail/detail_sections.dart';
 
 /// Detail laporan (FR-R03) beserta aksi pemilik: ubah (FR-R04), hapus
 /// (FR-R05), perpanjang & tutup laporan (FR-R10).
+///
+/// Susunan: foto → kartu putih (label, judul, deskripsi, info barang,
+/// pelapor, info rahasia/masa berlaku, aksi pemilik) → aksi utama.
+///
+/// Aksi utama untuk pengguna lain (bukan pemilik). Chat sengaja tidak ada
+/// di sini: sebelum klaim disetujui, komunikasi lewat komentar klaim, dan
+/// WhatsApp baru dibuka setelah klaim disetujui (mencegah pengklaim
+/// memancing detail pembeda lewat chat).
+/// - Laporan Ditemukan → Ajukan klaim / Lihat status klaim /
+///   Laporkan kehilangan (bila belum punya laporan Hilang yang cocok).
+/// - Laporan Hilang → Saya menemukan barang ini (buka form Ditemukan).
 ///
 /// Mengembalikan id laporan lewat `pop` bila laporan dihapus. Pemanggil
 /// sebaiknya tetap memuat ulang daftar karena laporan bisa berubah.
 class DetailScreen extends StatefulWidget {
   final Item item;
   final ItemRepository? repository;
-  const DetailScreen({super.key, required this.item, this.repository});
+  final MatchingService? matchingService;
+  const DetailScreen({
+    super.key,
+    required this.item,
+    this.repository,
+    this.matchingService,
+  });
 
   @override
   State<DetailScreen> createState() => _DetailScreenState();
 }
 
 class _DetailScreenState extends State<DetailScreen> {
-  static const _heroHeight = 320.0;
+  static const _heroHeight = 300.0;
+
+  /// Seberapa jauh kartu putih menumpuk bagian bawah foto.
+  static const _sheetOverlap = 28.0;
 
   late final ItemRepository _repository;
   late final ReportActions _actions;
+  late final MatchingService _matching;
   late Item _item;
   int _photoIndex = 0;
 
@@ -39,6 +67,11 @@ class _DetailScreenState extends State<DetailScreen> {
     super.initState();
     _repository = widget.repository ?? AppData.repository;
     _actions = ReportActions(repository: _repository);
+    _matching =
+        widget.matchingService ??
+        (identical(_repository, AppData.repository)
+            ? AppData.matchingService
+            : MatchingService(items: _repository.items));
     // Ambil versi terbaru dari repository (bisa saja sudah diubah).
     _item = _repository.findById(widget.item.id) ?? widget.item;
   }
@@ -84,8 +117,170 @@ class _DetailScreenState extends State<DetailScreen> {
     arguments: _item,
   );
 
-  void _openChat() =>
-      Navigator.pushNamed<void>(context, AppRoutes.chat, arguments: _item);
+  // ------------------------------------------------ Klaim & kecocokan
+
+  String? get _userId => AppSession.userId;
+
+  /// Klaim aktif pengguna untuk barang temuan ini (bila ada).
+  Claim? get _myClaim {
+    final userId = _userId;
+    if (userId == null) return null;
+    for (final claim in _matching.claims) {
+      if (claim.foundItemId == _item.id &&
+          claim.claimantId == userId &&
+          claim.status != ClaimStatus.cancelled) {
+        return claim;
+      }
+    }
+    return null;
+  }
+
+  /// Kecocokan terbaik antara laporan Hilang milik pengguna dan barang
+  /// temuan ini. Klaim (Modul 3) hanya bisa diajukan lewat kecocokan.
+  ItemMatch? get _myMatch {
+    final userId = _userId;
+    if (userId == null) return null;
+    for (final match in _matching.visibleMatches) {
+      if (match.foundItemId != _item.id ||
+          match.status == MatchStatus.claimed) {
+        continue;
+      }
+      final lost = _matching.itemById(match.lostItemId);
+      if (lost != null &&
+          lost.isOwnedBy(userId) &&
+          lost.status == ReportStatus.active) {
+        return match;
+      }
+    }
+    return null;
+  }
+
+  void _reloadItem() {
+    setState(() => _item = _repository.findById(_item.id) ?? _item);
+  }
+
+  Future<void> _submitClaim(ItemMatch match) async {
+    _matching.markViewed(match.id);
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            ClaimSubmissionScreen(service: _matching, matchId: match.id),
+      ),
+    );
+    if (!mounted) return;
+    _reloadItem();
+    if (_myClaim != null) {
+      _showSnack('Klaim terkirim. Penemu akan meninjaunya.');
+    }
+  }
+
+  Future<void> _openMyClaim(Claim claim) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            ClaimReviewScreen(service: _matching, claimId: claim.id),
+      ),
+    );
+    if (mounted) _reloadItem();
+  }
+
+  /// Buka form laporan. Form Modul 1 menyimpan laporan & memicu matching.
+  Future<void> _createReport({required bool isFound}) async {
+    final created = await Navigator.pushNamed<Item>(
+      context,
+      AppRoutes.addReport,
+      arguments: isFound,
+    );
+    if (!mounted || created == null) return;
+    _matching.refreshMatches();
+    _reloadItem();
+    if (isFound) {
+      _showSnack(
+        'Laporan temuan terkirim. Pelapor akan diberi tahu bila cocok.',
+      );
+    } else if (_myMatch != null) {
+      _showSnack('Laporanmu cocok dengan barang ini. Ajukan klaim sekarang.');
+    } else {
+      _showSnack(
+        'Laporan kehilangan terkirim. Kamu akan diberi tahu bila ada '
+        'barang yang cocok.',
+      );
+    }
+  }
+
+  void _showSnack(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+      );
+  }
+
+  /// Aksi utama di bawah layar; null = tanpa bilah bawah.
+  DetailCta? _primaryAction(Item item, bool isOwner) {
+    if (isOwner || _userId == null) return null;
+
+    if (!item.isFound) {
+      if (item.status != ReportStatus.active) return null;
+      return (
+        key: const Key('detail-report-found'),
+        label: 'Saya menemukan barang ini',
+        icon: Icons.volunteer_activism_outlined,
+        hint:
+            'Buat laporan temuan dengan foto langsung. Sistem akan '
+            'mencocokkannya dengan laporan ini.',
+        onPressed: () => _createReport(isFound: true),
+      );
+    }
+
+    if (_myClaim case final claim?) {
+      return (
+        key: const Key('detail-view-claim'),
+        label: 'Lihat status klaim',
+        icon: Icons.fact_check_outlined,
+        hint: switch (claim.status) {
+          ClaimStatus.pending => 'Klaimmu sedang ditinjau penemu.',
+          ClaimStatus.approved =>
+            'Klaim disetujui. Atur penyerahan barang di halaman klaim.',
+          ClaimStatus.rejected => 'Klaimmu ditolak oleh penemu.',
+          ClaimStatus.cancelled => null,
+        },
+        onPressed: () => _openMyClaim(claim),
+      );
+    }
+
+    if (item.status == ReportStatus.inVerification) {
+      return (
+        key: const Key('detail-claim-locked'),
+        label: 'Sedang diverifikasi',
+        icon: Icons.hourglass_top_rounded,
+        hint: 'Barang ini sedang diklaim pengguna lain.',
+        onPressed: null,
+      );
+    }
+    if (item.status != ReportStatus.active) return null;
+
+    if (_myMatch case final match?) {
+      return (
+        key: const Key('detail-claim'),
+        label: 'Ajukan klaim',
+        icon: Icons.verified_user_outlined,
+        hint:
+            'Cocok dengan laporan kehilanganmu. Siapkan ciri khusus '
+            'barang untuk verifikasi.',
+        onPressed: () => _submitClaim(match),
+      );
+    }
+    return (
+      key: const Key('detail-report-lost'),
+      label: 'Ini milikku? Laporkan kehilangan',
+      icon: Icons.search_rounded,
+      hint:
+          'Klaim diajukan lewat laporan kehilangan yang cocok dengan '
+          'barang ini.',
+      onPressed: () => _createReport(isFound: false),
+    );
+  }
 
   // ------------------------------------------------------------ Build
 
@@ -93,123 +288,39 @@ class _DetailScreenState extends State<DetailScreen> {
   Widget build(BuildContext context) {
     final item = _item;
     final isOwner = _isOwner;
-    final canChat =
-        !isOwner &&
-        (item.status == ReportStatus.active ||
-            item.status == ReportStatus.inVerification);
+    final cta = _primaryAction(item, isOwner);
 
-    return Scaffold(
-      backgroundColor: ReportColors.surface,
-      body: CustomScrollView(
-        slivers: [
-          SliverToBoxAdapter(child: _buildHero(item)),
-          SliverToBoxAdapter(
-            child: Transform.translate(
-              offset: const Offset(0, -28),
-              child: Container(
-                decoration: const BoxDecoration(
-                  color: ReportColors.surface,
-                  borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+    // Ikon status bar putih di atas foto.
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light,
+      child: Scaffold(
+        backgroundColor: ReportColors.surface,
+        body: SingleChildScrollView(
+          // Stack biasa: kartu putih digambar SETELAH foto, sehingga
+          // lengkungnya menumpuk foto tanpa terpotong.
+          child: Stack(
+            children: [
+              DetailHero(
+                item: item,
+                height: _heroHeight,
+                photoIndex: _photoIndex,
+                onPhotoChanged: (index) => setState(() => _photoIndex = index),
+                onBack: () => Navigator.maybePop(context),
+                onOpenMap: item.hasCoordinates ? _openMap : null,
+              ),
+              Padding(
+                padding: EdgeInsets.only(
+                  top:
+                      _heroHeight +
+                      MediaQuery.paddingOf(context).top -
+                      _sheetOverlap,
                 ),
-                padding: const EdgeInsets.fromLTRB(20, 22, 20, 8),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: _buildBody(item, isOwner),
-                ),
+                child: _DetailSheet(children: _buildBody(item, isOwner)),
               ),
-            ),
+            ],
           ),
-        ],
-      ),
-      bottomNavigationBar: canChat
-          ? ReportBottomBar(
-              buttonKey: const Key('detail-chat'),
-              label: 'Chat pelapor',
-              onPressed: _openChat,
-            )
-          : null,
-    );
-  }
-
-  Widget _buildHero(Item item) {
-    final topInset = MediaQuery.paddingOf(context).top;
-    return SizedBox(
-      height: _heroHeight + topInset,
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          _buildPhotos(item),
-          Positioned(
-            left: 16,
-            top: topInset + 12,
-            child: ReportIconButton(
-              icon: Icons.arrow_back,
-              tooltip: 'Kembali',
-              filled: true,
-              onPressed: () => Navigator.maybePop(context),
-            ),
-          ),
-          if (item.hasCoordinates)
-            Positioned(
-              right: 16,
-              top: topInset + 12,
-              child: ReportIconButton(
-                key: const Key('detail-open-map'),
-                icon: Icons.map_outlined,
-                tooltip: 'Lihat di peta kampus',
-                filled: true,
-                onPressed: _openMap,
-              ),
-            ),
-          if (item.photos.length > 1)
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 44,
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  for (var i = 0; i < item.photos.length; i++)
-                    AnimatedContainer(
-                      duration: const Duration(milliseconds: 200),
-                      width: i == _photoIndex ? 20 : 6,
-                      height: 6,
-                      margin: const EdgeInsets.symmetric(horizontal: 3),
-                      decoration: BoxDecoration(
-                        color: i == _photoIndex
-                            ? ReportColors.green
-                            : Colors.white70,
-                        borderRadius: BorderRadius.circular(3),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildPhotos(Item item) {
-    if (item.photos.isNotEmpty) {
-      return PageView.builder(
-        key: const Key('detail-photos'),
-        itemCount: item.photos.length,
-        onPageChanged: (index) => setState(() => _photoIndex = index),
-        itemBuilder: (_, index) =>
-            Image.memory(item.photos[index], fit: BoxFit.cover),
-      );
-    }
-    if (item.assetPath case final asset?) {
-      return Image.asset(asset, fit: BoxFit.cover);
-    }
-    return Container(
-      color: ReportColors.typeTint(item.isFound),
-      alignment: Alignment.center,
-      child: Icon(
-        ReportArtwork.iconFor(item.category),
-        size: 110,
-        color: ReportColors.typeColor(item.isFound),
+        ),
+        bottomNavigationBar: cta == null ? null : DetailActionBar(cta: cta),
       ),
     );
   }
@@ -218,49 +329,22 @@ class _DetailScreenState extends State<DetailScreen> {
     final now = DateTime.now();
     final needsReminder = ReportRules.needsExpiryReminder(item, now);
     final isExpired = item.status == ReportStatus.expired;
+
     return [
-      Wrap(
-        spacing: 6,
-        runSpacing: 6,
-        children: [
-          ReportTag.type(item.isFound),
-          if (item.status != ReportStatus.active)
-            ReportTag(
-              item.statusLabel,
-              foreground: ReportColors.warn,
-              background: ReportColors.warnTint,
-            ),
-          ReportTag(
-            item.category,
-            foreground: ReportColors.green,
-            background: const Color(0xFFE1F3E5),
-          ),
-          if (item.category2 case final category2?)
-            ReportTag(
-              category2,
-              foreground: ReportColors.green,
-              background: const Color(0xFFE1F3E5),
-            ),
-        ],
-      ),
-      const SizedBox(height: 10),
+      _buildTags(item),
+      const SizedBox(height: 12),
       Text(
         item.nameItem,
         style: const TextStyle(
           fontSize: 24,
+          height: 1.2,
           fontWeight: FontWeight.w800,
+          letterSpacing: -0.3,
           color: ReportColors.ink,
         ),
       ),
       const SizedBox(height: 8),
-      Text(
-        item.description,
-        style: const TextStyle(
-          fontSize: 14,
-          height: 1.6,
-          color: ReportColors.body,
-        ),
-      ),
+      DetailDescription(item.description),
       if (item.isFound && item.hasUnverifiedPhoto) ...[
         const SizedBox(height: 12),
         const ReportBanner(
@@ -271,18 +355,27 @@ class _DetailScreenState extends State<DetailScreen> {
               'barang ditemukan.',
         ),
       ],
-      const SizedBox(height: 18),
-      _buildInfoGrid(item),
       if (item.closedReason case final reason?) ...[
-        const SizedBox(height: 14),
+        const SizedBox(height: 12),
         ReportBanner(
           tone: ReportBannerTone.success,
           icon: Icons.task_alt,
           text: 'Ditutup oleh pelapor: $reason',
         ),
       ],
-      const SizedBox(height: 14),
-      _buildReporterCard(item),
+      const SizedBox(height: 22),
+      const DetailSectionTitle('Informasi barang'),
+      DetailInfoCard(
+        rows: _infoRows(item),
+        onOpenMap: item.hasCoordinates ? _openMap : null,
+      ),
+      const SizedBox(height: 22),
+      DetailSectionTitle(item.isFound ? 'Penemu' : 'Pelapor'),
+      DetailReporterCard(
+        name: isOwner ? 'Laporan kamu' : (item.reporter ?? 'Sivitas Unand'),
+        isOwner: isOwner,
+        lines: _reporterLines(item, isOwner),
+      ),
       if (!isOwner && item.isFound && item.secretDetail != null) ...[
         const SizedBox(height: 14),
         const ReportBanner(
@@ -290,13 +383,13 @@ class _DetailScreenState extends State<DetailScreen> {
           icon: Icons.lock_outline,
           text:
               'Penemu menyimpan ciri rahasia barang ini. Saat mengajukan '
-              'klaim lewat menu Matching, Anda akan diminta menyebutkannya.',
+              'klaim, kamu akan diminta menyebutkannya.',
         ),
       ],
       if (isOwner) ...[
-        if (item.secretDetail != null) ...[
+        if (item.secretDetail case final secret?) ...[
           const SizedBox(height: 14),
-          _buildSecretCard(item),
+          DetailSecretCard(secret: secret),
         ],
         if (needsReminder || isExpired) ...[
           const SizedBox(height: 14),
@@ -310,148 +403,84 @@ class _DetailScreenState extends State<DetailScreen> {
                       '${ReportRules.daysUntilExpiry(item, now)} hari.',
           ),
         ],
-        const SizedBox(height: 20),
+        const SizedBox(height: 22),
         ..._buildOwnerActions(item, needsReminder || isExpired),
       ],
       const SizedBox(height: 24),
     ];
   }
 
-  Widget _buildInfoGrid(Item item) {
-    final colorBrand = [item.color, item.brand].whereType<String>().join(' Â· ');
-    final tiles = <Widget>[
-      ReportInfoTile(
-        label: 'Lokasi',
-        value: item.isLocationApproximate
-            ? '${item.location} (perkiraan)'
-            : item.location,
+  Widget _buildTags(Item item) {
+    const categoryFg = ReportColors.green;
+    const categoryBg = Color(0xFFE1F3E5);
+    return Wrap(
+      spacing: 6,
+      runSpacing: 6,
+      children: [
+        ReportTag.type(item.isFound),
+        if (item.status != ReportStatus.active)
+          ReportTag(
+            item.statusLabel,
+            foreground: ReportColors.warn,
+            background: ReportColors.warnTint,
+          ),
+        ReportTag(
+          item.category,
+          foreground: categoryFg,
+          background: categoryBg,
+        ),
+        if (item.category2 case final category2?)
+          ReportTag(category2, foreground: categoryFg, background: categoryBg),
+      ],
+    );
+  }
+
+  List<DetailInfoRow> _infoRows(Item item) {
+    final keeping = detailKeepingLabel(item);
+    return [
+      (
+        icon: Icons.place_outlined,
+        label: item.isLocationApproximate ? 'Lokasi (perkiraan)' : 'Lokasi',
+        value: item.location,
       ),
-      ReportInfoTile(
-        label: item.isFound ? 'Ditemukan' : 'Waktu hilang',
-        value: item.eventDateLabel,
+      (
+        icon: Icons.schedule_rounded,
+        label: item.isFound ? 'Waktu ditemukan' : 'Waktu hilang',
+        value: DetailFormat.event(item.eventDate, item.eventEndDate),
       ),
-      if (colorBrand.isNotEmpty)
-        ReportInfoTile(label: 'Warna Â· Merek', value: colorBrand),
-      if (item.keeping case final keeping?)
-        ReportInfoTile(
+      if (_filled(item.color))
+        (
+          icon: Icons.palette_outlined,
+          label: 'Warna',
+          value: item.color!.trim(),
+        ),
+      if (_filled(item.brand))
+        (icon: Icons.sell_outlined, label: 'Merek', value: item.brand!.trim()),
+      if (keeping.isNotEmpty)
+        (
+          icon: Icons.inventory_2_outlined,
           label: 'Barang sekarang',
-          value: item.keepingNote ?? keeping.label,
+          value: keeping,
         ),
     ];
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final width = (constraints.maxWidth - 10) / 2;
-        return Wrap(
-          spacing: 10,
-          runSpacing: 10,
-          children: [
-            for (final tile in tiles) SizedBox(width: width, child: tile),
-          ],
-        );
-      },
-    );
   }
 
-  Widget _buildReporterCard(Item item) {
-    final lines = <String>[
+  List<String> _reporterLines(Item item, bool isOwner) {
+    final lastEdit = item.editHistory.isEmpty ? null : item.editHistory.last;
+    final expiresAt = item.expiresAt;
+    return [
       if (item.createdAt case final created?)
-        'Dilaporkan ${Item.formatDateTime(created)}',
+        'Dilaporkan ${DetailFormat.dateTime(created)}',
       // Riwayat edit publik (anti "umpan lalu ganti"): hanya nama field.
-      if (item.editHistory.isNotEmpty)
-        'Diubah ${item.editHistory.length}Ã— Â· terakhir '
-            '${Item.formatDateTime(item.editHistory.last.at)} '
-            '(${item.editHistory.last.fields.join(', ')})',
-      if (_isOwner && item.expiresAt != null)
+      if (lastEdit != null)
+        'Diubah ${item.editHistory.length}× · terakhir '
+            '${DetailFormat.dateTime(lastEdit.at)} '
+            '(${lastEdit.fields.join(', ')})',
+      if (isOwner && expiresAt != null)
         item.status == ReportStatus.expired
-            ? 'Kedaluwarsa sejak ${_formatDate(item.expiresAt!)}'
-            : 'Berlaku hingga ${_formatDate(item.expiresAt!)}',
+            ? 'Kedaluwarsa sejak ${DetailFormat.date(expiresAt)}'
+            : 'Berlaku hingga ${DetailFormat.date(expiresAt)}',
     ];
-    return Container(
-      key: const Key('detail-meta'),
-      padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: ReportColors.line),
-      ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            width: 44,
-            height: 44,
-            decoration: BoxDecoration(
-              color: const Color(0xFFE1F3E5),
-              borderRadius: BorderRadius.circular(14),
-            ),
-            child: const Icon(Icons.person_outline, color: ReportColors.green),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  _isOwner ? 'Laporan Anda' : (item.reporter ?? 'Pelapor'),
-                  style: const TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w700,
-                    color: ReportColors.ink,
-                  ),
-                ),
-                for (final line in lines)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: Text(
-                      line,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        color: ReportColors.muted,
-                      ),
-                    ),
-                  ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildSecretCard(Item item) {
-    return Container(
-      key: const Key('secret-detail-card'),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: ReportColors.greenDeep,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Row(
-            children: [
-              Icon(Icons.lock_outline, size: 16, color: ReportColors.limeText),
-              SizedBox(width: 6),
-              Expanded(
-                child: Text(
-                  'Detail pembeda (hanya Anda yang melihat)',
-                  style: TextStyle(
-                    fontSize: 12,
-                    fontWeight: FontWeight.w700,
-                    color: ReportColors.onDeepMuted,
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            item.secretDetail!,
-            style: const TextStyle(fontSize: 14, color: Colors.white),
-          ),
-        ],
-      ),
-    );
   }
 
   List<Widget> _buildOwnerActions(Item item, bool showExtend) {
@@ -459,27 +488,28 @@ class _DetailScreenState extends State<DetailScreen> {
     final verifying = item.status == ReportStatus.inVerification;
     final buttons = <Widget>[
       if (ReportRules.canExtend(item, userId) && showExtend)
-        _ActionButton.filled(
+        DetailActionButton(
           key: const Key('extend-report'),
           icon: Icons.update,
           label: 'Perpanjang ${ReportRules.expiryDays} hari',
+          filled: true,
           onPressed: () => _apply(_actions.extend(context, item)),
         ),
       if (ReportRules.canEdit(item, userId))
-        _ActionButton.outlined(
+        DetailActionButton(
           key: const Key('edit-report'),
           icon: Icons.edit_outlined,
           label: verifying ? 'Ubah laporan (sebagian)' : 'Ubah laporan',
           onPressed: _edit,
         ),
       if (ReportRules.canClose(item, userId))
-        _ActionButton.outlined(
+        DetailActionButton(
           key: const Key('close-report'),
           icon: Icons.task_alt,
           label: item.isFound ? 'Tutup laporan' : 'Barang sudah ketemu',
           onPressed: () async => _apply(await _actions.close(context, item)),
         ),
-      _ActionButton.outlined(
+      DetailActionButton(
         key: const Key('delete-report'),
         icon: Icons.delete_outline,
         label: 'Hapus laporan',
@@ -490,15 +520,7 @@ class _DetailScreenState extends State<DetailScreen> {
       ),
     ];
     return [
-      const Text(
-        'Kelola laporan',
-        style: TextStyle(
-          fontSize: 15,
-          fontWeight: FontWeight.w800,
-          color: ReportColors.ink,
-        ),
-      ),
-      const SizedBox(height: 10),
+      const DetailSectionTitle('Kelola laporan'),
       for (final button in buttons) ...[button, const SizedBox(height: 10)],
       if (verifying)
         const Text(
@@ -509,90 +531,26 @@ class _DetailScreenState extends State<DetailScreen> {
     ];
   }
 
-  String _formatDate(DateTime date) =>
-      '${date.day.toString().padLeft(2, '0')}/'
-      '${date.month.toString().padLeft(2, '0')}/${date.year}';
+  static bool _filled(String? value) =>
+      value != null && value.trim().isNotEmpty;
 }
 
-/// Tombol aksi pemilik dengan tinggi seragam.
-class _ActionButton extends StatelessWidget {
-  const _ActionButton._({
-    super.key,
-    required this.icon,
-    required this.label,
-    required this.onPressed,
-    required this.filled,
-    this.danger = false,
-  });
-
-  const _ActionButton.filled({
-    Key? key,
-    required IconData icon,
-    required String label,
-    required VoidCallback? onPressed,
-  }) : this._(
-         key: key,
-         icon: icon,
-         label: label,
-         onPressed: onPressed,
-         filled: true,
-       );
-
-  const _ActionButton.outlined({
-    Key? key,
-    required IconData icon,
-    required String label,
-    required VoidCallback? onPressed,
-    bool danger = false,
-  }) : this._(
-         key: key,
-         icon: icon,
-         label: label,
-         onPressed: onPressed,
-         filled: false,
-         danger: danger,
-       );
-
-  final IconData icon;
-  final String label;
-  final VoidCallback? onPressed;
-  final bool filled;
-  final bool danger;
+/// Kartu putih berujung lengkung yang menumpuk bagian bawah foto.
+class _DetailSheet extends StatelessWidget {
+  const _DetailSheet({required this.children});
+  final List<Widget> children;
 
   @override
   Widget build(BuildContext context) {
-    final shape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(16),
-    );
-    if (filled) {
-      return FilledButton.icon(
-        onPressed: onPressed,
-        icon: Icon(icon),
-        label: Text(label),
-        style: FilledButton.styleFrom(
-          backgroundColor: ReportColors.green,
-          minimumSize: const Size.fromHeight(50),
-          shape: shape,
-          textStyle: const TextStyle(fontWeight: FontWeight.w700),
-        ),
-      );
-    }
-    final color = danger ? ReportColors.lost : ReportColors.ink;
-    return OutlinedButton.icon(
-      onPressed: onPressed,
-      icon: Icon(icon),
-      label: Text(label),
-      style: OutlinedButton.styleFrom(
-        foregroundColor: color,
-        minimumSize: const Size.fromHeight(50),
-        side: BorderSide(
-          color: danger
-              ? ReportColors.lost.withValues(alpha: 0.5)
-              : ReportColors.outline,
-          width: 1.5,
-        ),
-        shape: shape,
-        textStyle: const TextStyle(fontWeight: FontWeight.w700),
+    return Container(
+      decoration: const BoxDecoration(
+        color: ReportColors.surface,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+      ),
+      padding: const EdgeInsets.fromLTRB(20, 24, 20, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: children,
       ),
     );
   }
