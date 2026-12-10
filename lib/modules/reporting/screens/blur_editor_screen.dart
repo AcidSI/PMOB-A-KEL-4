@@ -6,32 +6,31 @@ import 'package:flutter/material.dart';
 
 import 'package:find_it/modules/reporting/services/image_processor.dart';
 
-/// Menggambar ulang [image] pada [canvas] (ukuran asli gambar) lalu mengaburkan
-/// setiap area di [rects] (koordinat piksel gambar).
-void paintImageWithBlur(Canvas canvas, ui.Image image, List<Rect> rects) {
+/// Warna penutup area yang disamarkan.
+const Color redactionColor = Color(0xFF1F2A28);
+
+/// Menggambar ulang [image] pada [canvas] (ukuran asli gambar) lalu menutup
+/// setiap area di [rects] (koordinat piksel gambar) dengan kotak pekat.
+///
+/// Kotak pekat dipakai, bukan blur, karena angka dan huruf yang hanya
+/// dikaburkan kadang masih bisa ditebak atau dipulihkan. Kotak tidak
+/// menyisakan informasi apa pun dari area di bawahnya.
+void paintImageWithRedaction(Canvas canvas, ui.Image image, List<Rect> rects) {
   canvas.drawImage(image, Offset.zero, Paint());
-  final sigma = math.max(image.width, image.height) / 25.0;
+  final radius = Radius.circular(math.max(image.width, image.height) / 200);
+  final paint = Paint()
+    ..color = redactionColor
+    ..style = PaintingStyle.fill
+    ..isAntiAlias = false;
   for (final rect in rects) {
-    canvas.save();
-    canvas.clipRect(rect);
-    canvas.saveLayer(
-      rect,
-      Paint()
-        ..imageFilter = ui.ImageFilter.blur(
-          sigmaX: sigma,
-          sigmaY: sigma,
-          tileMode: TileMode.clamp,
-        ),
-    );
-    canvas.drawImage(image, Offset.zero, Paint());
-    canvas.restore();
-    canvas.restore();
+    canvas.drawRRect(RRect.fromRectAndRadius(rect, radius), paint);
   }
 }
 
-/// Alat blur manual untuk menyamarkan data sensitif pada foto (FR-R07).
-/// Pengguna menggeser jari untuk menandai kotak area; hasilnya dikembalikan
-/// sebagai JPEG ≤ 2 MB lewat `Navigator.pop`. File asli tidak disimpan.
+/// Alat manual untuk menyamarkan data sensitif pada foto (FR-R07).
+/// Pengguna menggeser jari untuk menandai kotak area yang ditutup; hasilnya
+/// dikembalikan sebagai JPEG ≤ 2 MB lewat `Navigator.pop`. File asli tidak
+/// disimpan.
 class BlurEditorScreen extends StatefulWidget {
   final Uint8List imageBytes;
   const BlurEditorScreen({super.key, required this.imageBytes});
@@ -115,7 +114,7 @@ class _BlurEditorScreenState extends State<BlurEditorScreen> {
     try {
       final recorder = ui.PictureRecorder();
       final canvas = Canvas(recorder);
-      paintImageWithBlur(canvas, image, _rects);
+      paintImageWithRedaction(canvas, image, _rects);
       final rendered = await recorder.endRecording().toImage(
         image.width,
         image.height,
@@ -133,7 +132,7 @@ class _BlurEditorScreenState extends State<BlurEditorScreen> {
       if (!mounted) return;
       setState(() {
         _saving = false;
-        _error = 'Gagal menerapkan blur: $error';
+        _error = 'Gagal menyamarkan foto: $error';
       });
     }
   }
@@ -228,8 +227,9 @@ class _BlurEditorScreenState extends State<BlurEditorScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   const Text(
-                    'Geser jari pada foto untuk menandai nama, nomor kartu, '
-                    'atau data pribadi yang harus disamarkan.',
+                    'Geser jari pada foto untuk menutup nama, nomor kartu, '
+                    'atau data pribadi lain dengan kotak gelap. Area yang '
+                    'ditutup tidak bisa dipulihkan.',
                     style: TextStyle(fontSize: 12, color: Color(0xFF63777B)),
                   ),
                   if (_error != null && image != null) ...[
@@ -257,8 +257,8 @@ class _BlurEditorScreenState extends State<BlurEditorScreen> {
                           )
                         : Text(
                             _rects.isEmpty
-                                ? 'Selesai tanpa blur'
-                                : 'Terapkan blur (${_rects.length} area)',
+                                ? 'Selesai tanpa menyamarkan'
+                                : 'Tutup ${_rects.length} area',
                           ),
                   ),
                 ],
@@ -289,7 +289,7 @@ class _BlurPreviewPainter extends CustomPainter {
     canvas.save();
     canvas.translate(layout.offset.dx, layout.offset.dy);
     canvas.scale(layout.scale);
-    paintImageWithBlur(canvas, image, rects);
+    paintImageWithRedaction(canvas, image, rects);
     final rect = draft;
     if (rect != null) {
       canvas.drawRect(

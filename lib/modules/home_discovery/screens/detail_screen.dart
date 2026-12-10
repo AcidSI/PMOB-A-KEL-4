@@ -359,8 +359,8 @@ class _DetailScreenState extends State<DetailScreen> {
           key: Key('detail-unverified-photo'),
           icon: Icons.photo_outlined,
           text:
-              'Sebagian foto tidak diambil langsung dengan kamera saat '
-              'barang ditemukan.',
+              'Sebagian foto belum terverifikasi: tidak dapat dipastikan '
+              'diambil langsung saat barang ditemukan.',
         ),
       ],
       if (item.closedReason case final reason?) ...[

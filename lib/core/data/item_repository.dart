@@ -1,4 +1,6 @@
-﻿import 'package:find_it/modules/reporting/domain/report_rules.dart';
+﻿import 'package:flutter/foundation.dart';
+
+import 'package:find_it/modules/reporting/domain/report_rules.dart';
 import 'package:find_it/modules/location_discovery/utils/campus_locations.dart';
 import 'package:find_it/core/data/lost_item_database.dart';
 import 'package:find_it/core/models/item.dart';
@@ -358,6 +360,32 @@ class ItemRepository {
     return stored;
   }
 
+  /// Naik setiap kali laporan berubah di luar layar yang sedang terbuka
+  /// (mis. hapus yang diurungkan dari snackbar), agar daftar di Beranda dan
+  /// Laporan Saya ikut memuat ulang.
+  final ValueNotifier<int> changes = ValueNotifier<int>(0);
+
+  /// Membatalkan [softDelete]: laporan kembali ke [previousStatus].
+  Item restore(
+    String id, {
+    required String? userId,
+    required ReportStatus previousStatus,
+  }) {
+    final index = _indexOf(id);
+    final current = items[index];
+    if (!current.isOwnedBy(userId)) {
+      throw StateError('Hanya pemilik laporan yang dapat memulihkan.');
+    }
+    if (current.status != ReportStatus.removed) return current;
+    final restored = current.copyWith(
+      status: previousStatus,
+      updatedAt: _clock(),
+    );
+    items[index] = restored;
+    changes.value++;
+    return restored;
+  }
+
   /// FR-R05: soft delete (status Removed). Ditolak selama verifikasi klaim.
   void softDelete(String id, {required String? userId}) {
     final index = _indexOf(id);
@@ -370,8 +398,12 @@ class ItemRepository {
         'Laporan tidak dapat dihapus karena sedang dalam verifikasi klaim.',
       );
     }
-    current.status = ReportStatus.removed;
-    items[index] = current.copyWith(updatedAt: _clock());
+    // copyWith, bukan mengubah objek lama, agar setiap perubahan status
+    // menghasilkan objek baru yang mudah disimpan/disinkronkan nanti.
+    items[index] = current.copyWith(
+      status: ReportStatus.removed,
+      updatedAt: _clock(),
+    );
   }
 
   /// Pemilik menutup laporan, mis. barang sudah ketemu sendiri.
@@ -411,9 +443,9 @@ class ItemRepository {
   /// Dipanggil setiap daftar dimuat; nanti dikerjakan job terjadwal server.
   void refreshExpiry() {
     final now = _clock();
-    for (final item in items) {
-      if (ReportRules.isPastExpiry(item, now)) {
-        item.status = ReportStatus.expired;
+    for (var i = 0; i < items.length; i++) {
+      if (ReportRules.isPastExpiry(items[i], now)) {
+        items[i] = items[i].copyWith(status: ReportStatus.expired);
       }
     }
   }

@@ -54,7 +54,19 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
     super.initState();
     _repository = widget.repository ?? AppData.repository;
     _actions = ReportActions(repository: _repository);
+    _repository.changes.addListener(_onRepositoryChanged);
     _reload();
+  }
+
+  @override
+  void dispose() {
+    _repository.changes.removeListener(_onRepositoryChanged);
+    super.dispose();
+  }
+
+  /// Mis. hapus yang diurungkan lewat snackbar.
+  void _onRepositoryChanged() {
+    if (mounted) _reload();
   }
 
   void _reload() {

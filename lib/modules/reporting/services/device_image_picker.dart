@@ -1,6 +1,8 @@
-﻿import 'package:flutter/services.dart';
+﻿import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
 
+import 'package:find_it/modules/reporting/domain/photo_exif.dart';
 import 'package:find_it/modules/location_discovery/services/location_service.dart';
 import 'package:find_it/modules/reporting/services/image_processor.dart';
 
@@ -11,11 +13,17 @@ class CapturedPhoto {
   final double? latitude;
   final double? longitude;
 
+  /// False bila waktu pengambilan tidak dapat dipastikan, yaitu foto dari
+  /// browser tanpa metadata waktu. Di browser laptop, pilihan "kamera"
+  /// membuka pemilih file, sehingga foto lama bisa ikut terpilih.
+  final bool isVerified;
+
   const CapturedPhoto({
     required this.bytes,
     required this.takenAt,
     this.latitude,
     this.longitude,
+    this.isVerified = true,
   });
 }
 
@@ -49,9 +57,9 @@ class DeviceImagePicker {
     try {
       final image = await ImagePicker().pickImage(
         source: ImageSource.gallery,
-        maxWidth: 1600,
-        maxHeight: 1600,
-        imageQuality: 85,
+        maxWidth: kIsWeb ? null : 1600,
+        maxHeight: kIsWeb ? null : 1600,
+        imageQuality: kIsWeb ? null : 85,
       );
       if (image == null) return null;
       return await ImageProcessor.compressToLimit(
@@ -63,29 +71,50 @@ class DeviceImagePicker {
     }
   }
 
+  /// Selisih jam yang masih diterima bila jam kamera sedikit lebih cepat.
+  static const Duration _clockTolerance = Duration(minutes: 5);
+
   /// Kamera: wajib untuk laporan Found (FR-R02). Waktu dan posisi dicatat
   /// segera setelah foto diambil agar server dapat memvalidasinya (FR-R11).
+  ///
+  /// Di browser, waktu diambil dari metadata EXIF foto (dibaca sebelum
+  /// metadata dihapus), karena pilihan kamera di laptop membuka pemilih
+  /// file. Foto browser tanpa waktu EXIF tetap diterima, tetapi ditandai
+  /// belum terverifikasi ([CapturedPhoto.isVerified] = false).
   Future<CapturedPhoto?> captureWithCamera() async {
     try {
+      // Di web, gambar asli diminta tanpa diperkecil agar EXIF tidak hilang
+      // sebelum sempat dibaca; pengecilan dilakukan oleh ImageProcessor.
       final image = await ImagePicker().pickImage(
         source: ImageSource.camera,
         preferredCameraDevice: CameraDevice.rear,
-        maxWidth: 1600,
-        maxHeight: 1600,
-        imageQuality: 85,
+        maxWidth: kIsWeb ? null : 1600,
+        maxHeight: kIsWeb ? null : 1600,
+        imageQuality: kIsWeb ? null : 85,
       );
       if (image == null) return null;
-      final takenAt = DateTime.now();
+      final now = DateTime.now();
+      final original = await image.readAsBytes();
+
+      var takenAt = now;
+      var isVerified = true;
+      if (kIsWeb) {
+        final exifTime = PhotoExif.takenAt(original);
+        if (exifTime == null || exifTime.isAfter(now.add(_clockTolerance))) {
+          isVerified = false;
+        } else {
+          takenAt = exifTime;
+        }
+      }
+
       final position = await locationService.currentPosition();
-      final bytes = await ImageProcessor.compressToLimit(
-        await image.readAsBytes(),
-        force: true,
-      );
+      final bytes = await ImageProcessor.compressToLimit(original, force: true);
       return CapturedPhoto(
         bytes: bytes,
         takenAt: takenAt,
         latitude: position?.latitude,
         longitude: position?.longitude,
+        isVerified: isVerified,
       );
     } on PlatformException catch (error) {
       throw _mapError(error);

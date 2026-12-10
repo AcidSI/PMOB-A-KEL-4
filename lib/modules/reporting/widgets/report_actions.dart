@@ -1,4 +1,6 @@
-﻿import 'package:flutter/material.dart';
+﻿import 'dart:async';
+
+import 'package:flutter/material.dart';
 
 import 'package:find_it/core/data/app_data.dart';
 import 'package:find_it/core/data/item_repository.dart';
@@ -125,13 +127,60 @@ class ReportActions {
       ),
     );
     if (reason == null || !context.mounted) return null;
+    var finalReason = reason;
+    if (reason == 'Lainnya') {
+      final other = await _askOtherReason(context);
+      if (other == null || !context.mounted) return null;
+      finalReason = other;
+    }
     return _run(
       context,
       () => ReportUpdated(
-        _repository.close(item.id, userId: _userId, reason: reason),
+        _repository.close(item.id, userId: _userId, reason: finalReason),
       ),
       'Laporan ditutup.',
     );
+  }
+
+  /// Alasan bebas saat pengguna memilih "Lainnya".
+  Future<String?> _askOtherReason(BuildContext context) async {
+    final controller = TextEditingController();
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) {
+          final text = controller.text.trim();
+          return AlertDialog(
+            title: const Text('Alasan menutup laporan'),
+            content: TextField(
+              key: const Key('close-other-reason'),
+              controller: controller,
+              autofocus: true,
+              maxLength: 100,
+              textCapitalization: TextCapitalization.sentences,
+              onChanged: (_) => setDialogState(() {}),
+              decoration: const InputDecoration(
+                hintText: 'mis. Barang ternyata dipinjam teman',
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Batal'),
+              ),
+              FilledButton(
+                onPressed: text.length < 3
+                    ? null
+                    : () => Navigator.pop(dialogContext, text),
+                child: const Text('Tutup laporan'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    controller.dispose();
+    return result;
   }
 
   /// FR-R05: hapus (soft delete) setelah konfirmasi.
@@ -159,9 +208,49 @@ class ReportActions {
       ),
     );
     if (confirmed != true || !context.mounted) return null;
-    return _run(context, () {
+    final previousStatus = item.status;
+    try {
       _repository.softDelete(item.id, userId: _userId);
-      return const ReportDeleted();
-    }, 'Laporan dihapus.');
+    } on StateError catch (error) {
+      _snack(context, error.message);
+      return null;
+    }
+    AppData.matchingService.refreshMatches();
+    // Snackbar ada di ScaffoldMessenger aplikasi, jadi tetap tampil walau
+    // layar Detail sudah ditutup. Daftar yang terbuka memuat ulang lewat
+    // [ItemRepository.changes].
+    const undoWindow = Duration(seconds: 6);
+    final messenger = ScaffoldMessenger.of(context)..hideCurrentSnackBar();
+    final snackBar = messenger.showSnackBar(
+        SnackBar(
+          content: const Text('Laporan dihapus.'),
+          behavior: SnackBarBehavior.floating,
+          duration: undoWindow,
+          action: SnackBarAction(
+            label: 'Urungkan',
+            onPressed: () {
+              try {
+                _repository.restore(
+                  item.id,
+                  userId: _userId,
+                  previousStatus: previousStatus,
+                );
+                AppData.matchingService.refreshMatches();
+              } on StateError {
+                // Laporan sudah berubah di tempat lain; abaikan.
+              }
+            },
+          ),
+        ),
+      );
+    // Flutter terbaru tidak menutup sendiri snackbar yang punya tombol aksi,
+    // jadi ditutup manual setelah [undoWindow] — hanya bila masih tampil,
+    // agar tidak menutup snackbar lain yang muncul sesudahnya.
+    var isClosed = false;
+    snackBar.closed.then((_) => isClosed = true);
+    Timer(undoWindow, () {
+      if (!isClosed) snackBar.close();
+    });
+    return const ReportDeleted();
   }
 }

@@ -198,7 +198,10 @@ class ReportPhotoSection extends StatelessWidget {
             const Positioned(
               top: 6,
               left: 6,
-              child: _Badge(label: 'Galeri', color: Color(0xFFB45309)),
+              child: _Badge(
+                label: 'Belum terverifikasi',
+                color: Color(0xFFB45309),
+              ),
             ),
           Positioned(
             top: 4,

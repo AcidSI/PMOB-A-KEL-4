@@ -74,11 +74,18 @@ class _HomeScreenState extends State<HomeScreen> {
       // Banner kecocokan & badge ikut diperbarui.
       if (mounted) setState(() {});
     });
+    _repository.changes.addListener(_onRepositoryChanged);
     _loadItems();
+  }
+
+  /// Mis. hapus laporan yang diurungkan lewat snackbar.
+  void _onRepositoryChanged() {
+    if (mounted && _status == ViewStatus.success) _reloadFromRepository();
   }
 
   @override
   void dispose() {
+    _repository.changes.removeListener(_onRepositoryChanged);
     _matchingTimer?.cancel();
     _searchController.dispose();
     super.dispose();

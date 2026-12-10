@@ -11,8 +11,9 @@ class ReportPhotoEntry {
   /// Foto lama dari laporan yang sedang diedit (sudah lolos validasi).
   final bool isExisting;
 
-  /// Foto laporan Found yang dipilih dari galeri karena kamera tidak bisa
-  /// dipakai. Laporan akan diberi tanda "foto tidak diambil langsung".
+  /// Foto laporan Found yang tidak bisa dipastikan diambil langsung: dipilih
+  /// dari galeri karena kamera tidak bisa dipakai, atau foto browser tanpa
+  /// waktu EXIF. Laporan akan diberi tanda "foto belum terverifikasi".
   final bool isUnverified;
 
   ReportPhotoEntry(

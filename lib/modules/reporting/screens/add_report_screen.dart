@@ -7,6 +7,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:find_it/core/data/app_data.dart';
 import 'package:find_it/core/data/item_repository.dart';
 import 'package:find_it/modules/reporting/data/report_draft_store.dart';
+import 'package:find_it/modules/reporting/domain/camera_photo_status.dart';
 import 'package:find_it/modules/reporting/domain/report_rules.dart';
 import 'package:find_it/core/models/item.dart';
 import 'package:find_it/modules/reporting/models/report_category.dart';
@@ -22,6 +23,7 @@ import 'package:find_it/core/utils/validators.dart';
 import 'package:find_it/modules/reporting/widgets/report_components.dart';
 import 'package:find_it/modules/reporting/widgets/report_theme.dart';
 import 'package:find_it/modules/reporting/widgets/report_photo_section.dart';
+import 'package:find_it/modules/reporting/widgets/report_published_sheet.dart';
 
 /// Argumen rute `AppRoutes.addReport`. Rute juga masih menerima `bool`
 /// (isFound) agar pemanggil lama tetap berjalan.
@@ -143,6 +145,10 @@ class _AddReportScreenState extends State<AddReportScreen> {
     for (final controller in _controllers) {
       controller.addListener(_markDirty);
     }
+    // Saran kategori & lokasi diperbarui saat pengguna mengetik.
+    _suggestedCategory = ReportCategories.suggestFor(_nameController.text);
+    _nameController.addListener(_onNameChanged);
+    _locationController.addListener(_onLocationChanged);
     if (widget.isFound) {
       _photoTicker = Timer.periodic(const Duration(seconds: 30), (_) {
         if (mounted && _photos.any((p) => p.isFromCamera && !p.isExisting)) {
@@ -163,6 +169,40 @@ class _AddReportScreenState extends State<AddReportScreen> {
   ];
 
   void _markDirty() => _isDirty = true;
+
+  /// Kategori yang disarankan dari nama barang (B1).
+  ReportCategory? _suggestedCategory;
+
+  void _onNameChanged() {
+    final suggestion = ReportCategories.suggestFor(_nameController.text);
+    if (suggestion?.id != _suggestedCategory?.id) {
+      setState(() => _suggestedCategory = suggestion);
+    }
+  }
+
+  void _onLocationChanged() => setState(() {});
+
+  /// Saran landmark (B2): tanpa ketikan → 8 landmark pertama; dengan
+  /// ketikan → cari di semua landmark. Kosong bila teks sudah persis sama
+  /// dengan salah satu landmark.
+  List<String> _landmarkSuggestions() {
+    final names = CampusLocations.landmarkNames;
+    final query = _locationController.text.trim().toLowerCase();
+    if (query.isEmpty) return names.take(8).toList();
+    if (names.any((name) => name.toLowerCase() == query)) return const [];
+    final words = query
+        .split(RegExp(r'\s+'))
+        .where((word) => word.length >= 3)
+        .toList();
+    return names
+        .where((name) {
+          final lower = name.toLowerCase();
+          return lower.contains(query) ||
+              words.any((word) => lower.contains(word));
+        })
+        .take(8)
+        .toList();
+  }
 
   void _fillFromItem(Item item) {
     _nameController.text = item.nameItem;
@@ -463,7 +503,12 @@ class _AddReportScreenState extends State<AddReportScreen> {
       _isLocationApproximate = false;
       _isDirty = true;
     });
-    _showSnack('Lokasi terdeteksi: $landmark');
+    _showSnack(
+      widget.isFound
+          ? 'Lokasi terdeteksi: $landmark'
+          : 'Lokasi diisi dari posisi Anda sekarang: $landmark. Ubah bila '
+                'barang hilang di tempat lain.',
+    );
   }
 
   Future<void> _openLocationPicker() async {
@@ -530,7 +575,21 @@ class _AddReportScreenState extends State<AddReportScreen> {
             takenAt: shot.takenAt,
             latitude: shot.latitude,
             longitude: shot.longitude,
+            isUnverified: !shot.isVerified,
           );
+          final age = DateTime.now().difference(shot.takenAt);
+          if (shot.isVerified && age > ReportRules.foundPhotoMaxAge) {
+            _showSnack(
+              'Foto ini diambil ${age.inMinutes} menit lalu, lebih dari '
+              '${ReportRules.foundPhotoMaxAge.inMinutes} menit. Ambil foto '
+              'baru agar laporan bisa dikirim.',
+            );
+          } else if (!shot.isVerified) {
+            _showSnack(
+              'Waktu pengambilan foto tidak terbaca. Foto tetap dipakai, '
+              'tetapi laporan ditandai "foto belum terverifikasi".',
+            );
+          }
         }
       } else {
         final bytes = await _imagePicker.pickFromGallery();
@@ -544,6 +603,7 @@ class _AddReportScreenState extends State<AddReportScreen> {
           _photos.add(added!);
           _isDirty = true;
         });
+        _fillLocationFromPhoto(added);
       }
     } on PhotoAccessException catch (error) {
       if (!mounted) return;
@@ -559,6 +619,29 @@ class _AddReportScreenState extends State<AddReportScreen> {
     }
     if (!mounted || added == null) return;
     if (_isSensitiveCategory) await _warnSensitive(added);
+  }
+
+  /// B3: laporan Ditemukan dengan lokasi masih kosong diisi dari GPS foto
+  /// kamera (landmark terdekat), sehingga lokasi laporan dan lokasi foto
+  /// tidak berselisih jauh (FR-R11).
+  void _fillLocationFromPhoto(ReportPhotoEntry photo) {
+    final lat = photo.latitude;
+    final lng = photo.longitude;
+    if (!widget.isFound ||
+        _coreLocked ||
+        lat == null ||
+        lng == null ||
+        _locationController.text.trim().isNotEmpty) {
+      return;
+    }
+    final landmark = CampusLocations.getNearestLandmark(LatLng(lat, lng));
+    setState(() {
+      _locationController.text = landmark;
+      _latitude = lat;
+      _longitude = lng;
+      _isLocationApproximate = false;
+    });
+    _showSnack('Lokasi diisi dari GPS foto: $landmark. Ubah bila perlu.');
   }
 
   /// FR-R07: peringatan wajib untuk kategori sensitif setelah foto ditambah.
@@ -836,7 +919,21 @@ class _AddReportScreenState extends State<AddReportScreen> {
       AppData.matchingService.refreshMatches();
       if (!_isEdit) AppData.reportDrafts.clear(isFound: widget.isFound);
       if (!mounted) return;
+      if (_isEdit) {
+        _leave(stored);
+        return;
+      }
+      setState(() => _isSubmitting = false);
+      final openMatches = await _showPublishedSheet(stored);
+      if (!mounted) return;
+      final navigator = Navigator.of(context);
       _leave(stored);
+      if (openMatches) {
+        navigator.pushNamed<void>(
+          AppRoutes.matches,
+          arguments: AppData.matchingService,
+        );
+      }
     } on ReportSubmitException catch (error) {
       // NFR-06: isian tidak hilang; disimpan sebagai draf + bisa coba lagi.
       if (!_isEdit) {
@@ -862,6 +959,21 @@ class _AddReportScreenState extends State<AddReportScreen> {
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
     }
+  }
+
+  /// B4: lembar ringkasan setelah laporan terbit. True = buka Matching.
+  Future<bool> _showPublishedSheet(Item stored) {
+    final matchCount = AppData.matchingService.visibleMatches
+        .where(
+          (match) =>
+              match.lostItemId == stored.id || match.foundItemId == stored.id,
+        )
+        .length;
+    return showReportPublishedSheet(
+      context,
+      report: stored,
+      matchCount: matchCount,
+    );
   }
 
   Item _buildItem(String userId) {
@@ -1246,65 +1358,14 @@ class _AddReportScreenState extends State<AddReportScreen> {
     );
   }
 
-  /// Batas sisa waktu foto kamera sebelum pengguna diperingatkan.
-  static const _photoWarningMinutes = 5;
-
-  /// Ringkasan validasi foto kamera (FR-R11): umur foto, sisa waktu sampai
-  /// harus diambil ulang, dan jarak ke titik laporan. [warning] = true bila
-  /// ada foto yang hampir atau sudah melewati batas 30 menit.
-  ({String text, bool warning})? _cameraPhotoStatus() {
+  /// Status foto kamera (FR-R11) untuk ditampilkan di bawah foto.
+  CameraPhotoStatus? _cameraPhotoStatus() {
     if (!widget.isFound) return null;
-    final camera = [
-      for (final photo in _photos)
-        if (!photo.isExisting && photo.isFromCamera) photo,
-    ];
-    if (camera.isEmpty) return null;
-    final now = DateTime.now();
-    // Foto tertua menentukan kapan laporan paling lambat harus dikirim.
-    var oldest = camera.first;
-    var latest = camera.first;
-    for (final photo in camera) {
-      if (photo.takenAt!.isBefore(oldest.takenAt!)) oldest = photo;
-      if (photo.takenAt!.isAfter(latest.takenAt!)) latest = photo;
-    }
-    final maxMinutes = ReportRules.foundPhotoMaxAge.inMinutes;
-    final ageMinutes = now.difference(oldest.takenAt!).inMinutes;
-    final remaining = maxMinutes - ageMinutes;
-
-    final String timing;
-    if (remaining <= 0) {
-      timing =
-          'Foto sudah lebih dari $maxMinutes menit. Hapus lalu ambil ulang '
-          'sebelum mengirim.';
-    } else if (remaining <= _photoWarningMinutes) {
-      timing = 'Kirim dalam $remaining menit, atau foto harus diambil ulang.';
-    } else {
-      timing = ageMinutes < 1
-          ? 'Baru saja diambil · sisa $remaining menit'
-          : 'Diambil $ageMinutes menit lalu · sisa $remaining menit';
-    }
-
-    final lat = _latitude;
-    final lng = _longitude;
-    final photoLat = latest.latitude;
-    final photoLng = latest.longitude;
-    final String place;
-    if (photoLat == null || photoLng == null) {
-      place = 'lokasi foto tidak terdeteksi';
-    } else if (lat == null || lng == null) {
-      place = 'lokasi foto tercatat';
-    } else {
-      final distance = ReportRules.haversineMeters(
-        photoLat,
-        photoLng,
-        lat,
-        lng,
-      );
-      place = '${distance.round()} m dari titik laporan';
-    }
-    return (
-      text: '$timing · $place',
-      warning: remaining <= _photoWarningMinutes,
+    return CameraPhotoStatus.describe(
+      _photos,
+      now: DateTime.now(),
+      reportLat: _latitude,
+      reportLng: _longitude,
     );
   }
 
@@ -1425,37 +1486,60 @@ class _AddReportScreenState extends State<AddReportScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Satu baris yang bisa digulir ke samping agar hemat ruang.
-            SizedBox(
-              height: 44,
-              child: ListView.separated(
-                key: const Key('report-category-list'),
-                scrollDirection: Axis.horizontal,
-                itemCount: ReportCategories.all.length,
-                separatorBuilder: (_, _) => const SizedBox(width: 8),
-                itemBuilder: (context, index) {
-                  final category = ReportCategories.all[index];
-                  return Center(
-                    child: ReportChoicePill(
-                      label: category.name,
-                      tooltip: category.examples,
-                      selected: _category == category.name,
-                      onSelected: _isSubmitting || locked
-                          ? null
-                          : (selected) {
-                              final value = selected ? category.name : null;
-                              field.didChange(value);
-                              setState(() {
-                                _category = value;
-                                if (_category2 == value) _category2 = null;
-                                _isDirty = true;
-                              });
-                            },
-                    ),
-                  );
-                },
-              ),
+            // Semua kategori terlihat sekaligus (bukan baris geser), dan
+            // contoh isi kategori terpilih ditampilkan di bawahnya.
+            Wrap(
+              key: const Key('report-category-list'),
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                for (final category in ReportCategories.all)
+                  ReportChoicePill(
+                    label: category.name,
+                    tooltip: category.examples,
+                    selected: _category == category.name,
+                    onSelected: _isSubmitting || locked
+                        ? null
+                        : (selected) => _setCategory(
+                            field,
+                            selected ? category.name : null,
+                          ),
+                  ),
+              ],
             ),
+            if (ReportCategories.byName(_category) case final selected?) ...[
+              const SizedBox(height: 8),
+              Text(
+                'Contoh: ${selected.examples}',
+                style: const TextStyle(fontSize: 12, color: ReportColors.muted),
+              ),
+            ] else if (_suggestedCategory case final suggestion?
+                when !locked) ...[
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: ActionChip(
+                  key: const Key('report-category-suggestion'),
+                  avatar: const Icon(
+                    Icons.auto_awesome_outlined,
+                    size: 16,
+                    color: ReportColors.green,
+                  ),
+                  label: Text('Saran: ${suggestion.name}'),
+                  labelStyle: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: ReportColors.green,
+                  ),
+                  backgroundColor: ReportColors.mint,
+                  side: BorderSide.none,
+                  shape: const StadiumBorder(),
+                  onPressed: _isSubmitting
+                      ? null
+                      : () => _setCategory(field, suggestion.name),
+                ),
+              ),
+            ],
             if (field.hasError) ...[
               const SizedBox(height: 6),
               Text(
@@ -1494,6 +1578,15 @@ class _AddReportScreenState extends State<AddReportScreen> {
         ),
       ),
     );
+  }
+
+  void _setCategory(FormFieldState<String> field, String? value) {
+    field.didChange(value);
+    setState(() {
+      _category = value;
+      if (_category2 == value) _category2 = null;
+      _isDirty = true;
+    });
   }
 
   Widget _descriptionField() {
@@ -1646,7 +1739,9 @@ class _AddReportScreenState extends State<AddReportScreen> {
                 children: [
                   IconButton(
                     key: const Key('report-use-gps'),
-                    tooltip: 'Gunakan lokasi saya (GPS)',
+                    tooltip: widget.isFound
+                        ? 'Gunakan lokasi saya (GPS)'
+                        : 'Saya masih di lokasi kehilangan (GPS)',
                     onPressed: _isSubmitting || _isLocating || locked
                         ? null
                         : _useCurrentLocation,
@@ -1676,13 +1771,16 @@ class _AddReportScreenState extends State<AddReportScreen> {
               ),
             ),
           ),
+          if (_landmarkSuggestions() case final suggestions
+              when suggestions.isNotEmpty && !locked) ...[
           const SizedBox(height: 8),
           SizedBox(
             height: 34,
             child: ListView(
+              key: const Key('report-landmark-suggestions'),
               scrollDirection: Axis.horizontal,
               children: [
-                for (final landmark in CampusLocations.landmarkNames.take(8))
+                for (final landmark in suggestions)
                   Padding(
                     padding: const EdgeInsets.only(right: 6),
                     child: ActionChip(
@@ -1703,6 +1801,7 @@ class _AddReportScreenState extends State<AddReportScreen> {
               ],
             ),
           ),
+          ],
           if (hasPin) ...[
             const SizedBox(height: 8),
             Container(
