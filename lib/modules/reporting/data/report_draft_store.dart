@@ -19,6 +19,9 @@ class ReportDraft {
   final String brand;
   final String secretDetail;
   final String keepingNote;
+
+  /// Penemu memilih "Tidak ada ciri yang bisa dirahasiakan".
+  final bool noSecretDetail;
   final ItemKeeping? keeping;
   final double? latitude;
   final double? longitude;
@@ -42,6 +45,7 @@ class ReportDraft {
     required this.brand,
     required this.secretDetail,
     required this.keepingNote,
+    this.noSecretDetail = false,
     required this.keeping,
     required this.latitude,
     required this.longitude,

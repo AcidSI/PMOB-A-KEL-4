@@ -1,4 +1,6 @@
-﻿import 'dart:typed_data';
+﻿import 'dart:async';
+import 'dart:typed_data';
+
 import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -92,6 +94,12 @@ class _AddReportScreenState extends State<AddReportScreen> {
   bool _isDirty = false;
   bool _allowPop = false;
   bool _canRetry = false;
+
+  /// Penemu menyatakan barang tidak punya ciri yang bisa dirahasiakan.
+  bool _noSecretDetail = false;
+
+  /// Memperbarui sisa waktu foto kamera (FR-R11) selama form terbuka.
+  Timer? _photoTicker;
   String? _errorMessage;
   ReportDraft? _pendingDraft;
   DateTime _eventStart = _trimSeconds(DateTime.now());
@@ -135,6 +143,13 @@ class _AddReportScreenState extends State<AddReportScreen> {
     for (final controller in _controllers) {
       controller.addListener(_markDirty);
     }
+    if (widget.isFound) {
+      _photoTicker = Timer.periodic(const Duration(seconds: 30), (_) {
+        if (mounted && _photos.any((p) => p.isFromCamera && !p.isExisting)) {
+          setState(() {});
+        }
+      });
+    }
   }
 
   List<TextEditingController> get _controllers => [
@@ -170,9 +185,23 @@ class _AddReportScreenState extends State<AddReportScreen> {
     final end = item.eventEndDate;
     _useTimeRange = end != null;
     _eventEnd = end != null ? _trimSeconds(end) : _eventStart;
+    _noSecretDetail = item.isFound && item.verificationDetails.isEmpty;
+    final wasSensitive = ReportCategories.isSensitiveName(item.category);
     for (final bytes in item.photos) {
       // Foto lama sudah lolos validasi saat diterbitkan; tidak dicek ulang.
-      _photos.add(ReportPhotoEntry(bytes, blurred: true, isExisting: true));
+      // - Tanda "tidak diambil langsung" ikut dibawa, agar tidak hilang
+      //   hanya karena laporan diedit.
+      // - Foto dianggap sudah ditangani privasinya hanya bila kategorinya
+      //   memang sensitif sejak awal; bila kategori diganti ke kategori
+      //   sensitif, pengguna tetap diingatkan untuk menyamarkan.
+      _photos.add(
+        ReportPhotoEntry(
+          bytes,
+          blurred: wasSensitive,
+          isExisting: true,
+          isUnverified: item.isFound && item.hasUnverifiedPhoto,
+        ),
+      );
     }
   }
 
@@ -198,6 +227,7 @@ class _AddReportScreenState extends State<AddReportScreen> {
       _brandController.text = draft.brand;
       _secretDetailController.text = draft.secretDetail;
       _keepingNoteController.text = draft.keepingNote;
+      _noSecretDetail = draft.noSecretDetail;
       _category = draft.category;
       _category2 = draft.category2;
       _keeping = draft.keeping;
@@ -244,6 +274,7 @@ class _AddReportScreenState extends State<AddReportScreen> {
     brand: _brandController.text,
     secretDetail: _secretDetailController.text,
     keepingNote: _keepingNoteController.text,
+    noSecretDetail: _noSecretDetail,
     keeping: _keeping,
     latitude: _latitude,
     longitude: _longitude,
@@ -259,6 +290,7 @@ class _AddReportScreenState extends State<AddReportScreen> {
 
   @override
   void dispose() {
+    _photoTicker?.cancel();
     for (final controller in _controllers) {
       controller.dispose();
     }
@@ -589,21 +621,36 @@ class _AddReportScreenState extends State<AddReportScreen> {
   /// Pesan yang menyebut field mana saja yang belum benar.
   String _invalidFieldsMessage() {
     final invalid = <String>[
-      if (Validators.reportName(_nameController.text) != null ||
-          ReportRules.validateSensitiveTitle(_category, _nameController.text) !=
-              null)
-        'nama barang',
+      if (_validateName(_nameController.text) != null) 'nama barang',
       if (_category == null) 'kategori',
-      if (Validators.reportDescription(_descriptionController.text) != null)
+      if (_validateDescription(_descriptionController.text) != null)
         'deskripsi',
       if (Validators.reportLocation(_locationController.text) != null) 'lokasi',
       if (widget.isFound &&
-          Validators.reportSecretDetail(_secretDetailController.text) != null)
+          _validateSecret(_secretDetailController.text) != null)
         'ciri rahasia',
     ];
     if (invalid.isEmpty) return 'Periksa kembali isian yang ditandai merah.';
     return 'Lengkapi atau perbaiki: ${invalid.join(', ')}.';
   }
+
+  String? _validateName(String? value) =>
+      Validators.reportName(value) ??
+      ReportRules.validateSensitiveTitle(_category, value ?? '') ??
+      ReportRules.validatePublicText(value);
+
+  String? _validateDescription(String? value) =>
+      Validators.reportDescription(value) ??
+      ReportRules.validatePublicText(value);
+
+  /// Ciri rahasia wajib untuk laporan Ditemukan, kecuali penemu memilih
+  /// "Tidak ada ciri". Tidak divalidasi saat dikunci verifikasi klaim.
+  String? _validateSecret(String? value) => _coreLocked
+      ? null
+      : ReportRules.validateSecretDetail(
+          value,
+          required: widget.isFound && !_noSecretDetail,
+        );
 
   /// Tampilkan error di kotak bawah form, gulir ke sana, dan munculkan
   /// snackbar agar pengguna langsung tahu kenapa laporan belum terkirim.
@@ -716,6 +763,23 @@ class _AddReportScreenState extends State<AddReportScreen> {
       return;
     }
     if (!_validateCameraPhotos(now)) return;
+
+    // Deretan angka panjang (NIM, nomor kartu, nomor seri) di teks publik.
+    if (ReportRules.hasLongNumber(_nameController.text) ||
+        ReportRules.hasLongNumber(_descriptionController.text)) {
+      final hint = widget.isFound
+          ? ' Nomor seri lebih aman ditulis di ciri rahasia.'
+          : '';
+      final proceed = await _confirm(
+        title: 'Ada deretan angka panjang',
+        message:
+            'Nama atau deskripsi memuat deretan angka panjang, misalnya NIM, '
+            'nomor kartu, atau nomor seri. Teks ini tampil ke semua '
+            'pengguna.$hint Tetap publikasikan?',
+        confirmLabel: 'Tetap publikasikan',
+      );
+      if (!mounted || !proceed) return;
+    }
 
     // FR-R07: konfirmasi bila kategori sensitif tetapi foto belum diblur.
     if (_isSensitiveCategory && _photos.any((p) => !p.blurred)) {
@@ -837,8 +901,10 @@ class _AddReportScreenState extends State<AddReportScreen> {
     final existingDetails = widget.editItem?.verificationDetails ?? const [];
     // Ciri rahasia hanya diisi penemu (laporan Ditemukan). Pemilik barang
     // menyebutkan cirinya saat mengajukan klaim, jadi tidak diminta dua kali.
-    final secret = _optionalValue(_secretDetailController.text);
-    final verificationDetails = !widget.isFound
+    final secret = _noSecretDetail
+        ? null
+        : _optionalValue(_secretDetailController.text);
+    final verificationDetails = !widget.isFound || _coreLocked
         ? existingDetails
         : (secret == null ? <String>[] : [secret]);
     // WhatsApp diambil dari Profil, hanya untuk penemu (dibuka ke pengklaim
@@ -971,7 +1037,7 @@ class _AddReportScreenState extends State<AddReportScreen> {
                   : 'Lapor barang hilang',
               subtitle: _isEdit
                   ? 'Perubahan tercatat di riwayat laporan'
-                  : 'Isian disimpan sebagai draf bila Anda keluar',
+                  : 'Isian bisa disimpan sebagai draf saat keluar',
               onBack: _isSubmitting ? null : _handlePop,
               trailing: ReportTag(
                 widget.isFound ? 'TEMUAN' : 'HILANG',
@@ -1149,6 +1215,7 @@ class _AddReportScreenState extends State<AddReportScreen> {
   // ------------------------------------------------------- Kartu: umum
 
   Widget _buildPhotoCard() {
+    final photoStatus = _cameraPhotoStatus();
     return ReportSectionCard(
       step: widget.isFound ? null : 3,
       dark: widget.isFound,
@@ -1166,7 +1233,8 @@ class _AddReportScreenState extends State<AddReportScreen> {
           isFound: widget.isFound,
           isBusy: _isPickingPhoto || _isSubmitting,
           dark: widget.isFound,
-          statusText: _cameraPhotoStatus(),
+          statusText: photoStatus?.text,
+          statusIsWarning: photoStatus?.warning ?? false,
           onAdd: _addPhoto,
           onAddFromGallery: _allowGalleryFallback
               ? () => _addPhoto(fromGallery: true)
@@ -1178,30 +1246,66 @@ class _AddReportScreenState extends State<AddReportScreen> {
     );
   }
 
-  /// Ringkasan validasi foto kamera terbaru (FR-R11) untuk ditampilkan.
-  String? _cameraPhotoStatus() {
+  /// Batas sisa waktu foto kamera sebelum pengguna diperingatkan.
+  static const _photoWarningMinutes = 5;
+
+  /// Ringkasan validasi foto kamera (FR-R11): umur foto, sisa waktu sampai
+  /// harus diambil ulang, dan jarak ke titik laporan. [warning] = true bila
+  /// ada foto yang hampir atau sudah melewati batas 30 menit.
+  ({String text, bool warning})? _cameraPhotoStatus() {
     if (!widget.isFound) return null;
-    ReportPhotoEntry? latest;
-    for (final photo in _photos) {
-      if (photo.isExisting || !photo.isFromCamera) continue;
-      if (latest == null || photo.takenAt!.isAfter(latest.takenAt!)) {
-        latest = photo;
-      }
+    final camera = [
+      for (final photo in _photos)
+        if (!photo.isExisting && photo.isFromCamera) photo,
+    ];
+    if (camera.isEmpty) return null;
+    final now = DateTime.now();
+    // Foto tertua menentukan kapan laporan paling lambat harus dikirim.
+    var oldest = camera.first;
+    var latest = camera.first;
+    for (final photo in camera) {
+      if (photo.takenAt!.isBefore(oldest.takenAt!)) oldest = photo;
+      if (photo.takenAt!.isAfter(latest.takenAt!)) latest = photo;
     }
-    if (latest == null) return null;
-    final minutes = DateTime.now().difference(latest.takenAt!).inMinutes;
-    final age = minutes < 1
-        ? 'Baru saja diambil'
-        : 'Diambil $minutes menit lalu';
+    final maxMinutes = ReportRules.foundPhotoMaxAge.inMinutes;
+    final ageMinutes = now.difference(oldest.takenAt!).inMinutes;
+    final remaining = maxMinutes - ageMinutes;
+
+    final String timing;
+    if (remaining <= 0) {
+      timing =
+          'Foto sudah lebih dari $maxMinutes menit. Hapus lalu ambil ulang '
+          'sebelum mengirim.';
+    } else if (remaining <= _photoWarningMinutes) {
+      timing = 'Kirim dalam $remaining menit, atau foto harus diambil ulang.';
+    } else {
+      timing = ageMinutes < 1
+          ? 'Baru saja diambil · sisa $remaining menit'
+          : 'Diambil $ageMinutes menit lalu · sisa $remaining menit';
+    }
+
     final lat = _latitude;
     final lng = _longitude;
     final photoLat = latest.latitude;
     final photoLng = latest.longitude;
-    if (lat == null || lng == null || photoLat == null || photoLng == null) {
-      return age;
+    final String place;
+    if (photoLat == null || photoLng == null) {
+      place = 'lokasi foto tidak terdeteksi';
+    } else if (lat == null || lng == null) {
+      place = 'lokasi foto tercatat';
+    } else {
+      final distance = ReportRules.haversineMeters(
+        photoLat,
+        photoLng,
+        lat,
+        lng,
+      );
+      place = '${distance.round()} m dari titik laporan';
     }
-    final distance = ReportRules.haversineMeters(photoLat, photoLng, lat, lng);
-    return '$age · ${distance.round()} m dari titik laporan';
+    return (
+      text: '$timing · $place',
+      warning: remaining <= _photoWarningMinutes,
+    );
   }
 
   /// Khusus laporan Ditemukan: ciri yang hanya diketahui pemilik asli,
@@ -1218,21 +1322,56 @@ class _AddReportScreenState extends State<AddReportScreen> {
       children: [
         ReportField(
           dark: true,
-          label: 'Ciri rahasia (disarankan)',
+          label: 'Ciri rahasia',
+          required: !_noSecretDetail,
           helper: 'Hanya kamu yang melihatnya saat meninjau klaim.',
           child: TextFormField(
             key: const Key('report-secret-detail'),
             controller: _secretDetailController,
-            enabled: !_isSubmitting && !locked,
+            enabled: !_isSubmitting && !locked && !_noSecretDetail,
             minLines: 2,
             maxLines: 3,
             maxLength: ReportRules.maxSecretDetailLength,
-            validator: Validators.reportSecretDetail,
+            validator: _validateSecret,
             textCapitalization: TextCapitalization.sentences,
             style: const TextStyle(color: Colors.white, fontSize: 14),
             decoration: reportInputDecoration(
               dark: true,
               hint: 'mis. isi dompet, wallpaper HP, goresan di sudut',
+            ),
+          ),
+        ),
+        Theme(
+          // Warna kotak centang di atas kartu gelap.
+          data: Theme.of(context).copyWith(
+            unselectedWidgetColor: ReportColors.onDeepMuted,
+          ),
+          child: CheckboxListTile(
+            key: const Key('report-no-secret'),
+            value: _noSecretDetail,
+            contentPadding: EdgeInsets.zero,
+            controlAffinity: ListTileControlAffinity.leading,
+            activeColor: ReportColors.limeText,
+            checkColor: ReportColors.greenDeep,
+            side: const BorderSide(color: ReportColors.onDeepMuted, width: 1.5),
+            onChanged: _isSubmitting || locked
+                ? null
+                : (value) => setState(() {
+                    _noSecretDetail = value ?? false;
+                    _isDirty = true;
+                  }),
+            title: const Text(
+              'Tidak ada ciri yang bisa dirahasiakan',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+                color: Colors.white,
+              ),
+            ),
+            subtitle: const Text(
+              'Mis. payung polos atau botol tanpa tanda. Klaim akan dinilai '
+              'dari alasan dan bukti pengklaim saja, jadi lebih mudah ditiru.',
+              style: TextStyle(fontSize: 12, color: ReportColors.onDeepMuted),
             ),
           ),
         ),
@@ -1265,9 +1404,7 @@ class _AddReportScreenState extends State<AddReportScreen> {
         maxLength: ReportRules.maxNameLength,
         textCapitalization: TextCapitalization.sentences,
         textInputAction: TextInputAction.next,
-        validator: (value) =>
-            Validators.reportName(value) ??
-            ReportRules.validateSensitiveTitle(_category, value!),
+        validator: _validateName,
         decoration: reportInputDecoration(
           hint: widget.isFound
               ? 'mis. Dompet kulit coklat'
@@ -1372,7 +1509,7 @@ class _AddReportScreenState extends State<AddReportScreen> {
         maxLines: 4,
         maxLength: ReportRules.maxDescriptionLength,
         textCapitalization: TextCapitalization.sentences,
-        validator: Validators.reportDescription,
+        validator: _validateDescription,
         decoration: reportInputDecoration(
           hint: 'Warna, ukuran, kondisi yang boleh dilihat publik',
         ),

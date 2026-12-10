@@ -136,7 +136,9 @@ class Item {
   String? get secretDetail =>
       verificationDetails.isEmpty ? null : verificationDetails.first;
 
-  /// Kepemilikan laporan: dibuat di sesi ini ([isOwner]) atau ownerId cocok.
+  /// Kepemilikan laporan, berdasarkan [ownerId] yang dicatat saat laporan
+  /// dibuat. [isOwner] tidak dipakai di sini: nilainya ikut tersimpan di
+  /// laporan, sehingga akun lain yang login berikutnya ikut dianggap pemilik.
   bool isOwnedBy(String? userId) =>
       userId != null && ownerId != null && ownerId == userId;
 

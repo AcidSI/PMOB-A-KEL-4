@@ -20,6 +20,8 @@ class ReportRules {
   static const int maxNameLength = 60;
   static const int maxDescriptionLength = 300;
   static const int maxSecretDetailLength = 150;
+  static const int minSecretDetailLength = 5;
+  static const int minLongNumberDigits = 6;
   static const int maxReportsPerDay = 5; // anti-spam
   static const Duration duplicateWindow = Duration(hours: 24);
   static const double duplicateNameSimilarity = 0.6;
@@ -127,6 +129,50 @@ class ReportRules {
     if (RegExp(r'\d{6,}').hasMatch(compact)) {
       return 'Jangan cantumkan nomor kartu/dokumen pada judul. '
           'Cukup tulis jenis barang.';
+    }
+    return null;
+  }
+
+  // ------------------------------------------------- Data pribadi di teks
+
+  static final RegExp _phonePattern = RegExp(
+    r'(\+62|\b62|\b0)[\s\-.]?8[\d\s\-.]{7,16}\d',
+  );
+  static final RegExp _emailPattern = RegExp(r'[\w.+-]+@[\w-]+(\.[\w-]+)+');
+
+  /// Teks publik (nama & deskripsi, semua kategori) tidak boleh memuat nomor
+  /// HP atau email. Kontak dibagikan lewat alur klaim setelah disetujui.
+  static String? validatePublicText(String? value) {
+    final text = value ?? '';
+    if (_phonePattern.hasMatch(text)) {
+      return 'Jangan tulis nomor HP di laporan publik. Kontak dibagikan '
+          'setelah klaim disetujui.';
+    }
+    if (_emailPattern.hasMatch(text)) {
+      return 'Jangan tulis alamat email di laporan publik.';
+    }
+    return null;
+  }
+
+  /// True bila teks memuat deretan angka panjang (NIM, nomor kartu, nomor
+  /// seri). Tidak diblokir karena bisa saja wajar, tetapi pengguna diminta
+  /// memastikan sebelum teks tampil publik.
+  static bool hasLongNumber(String text) {
+    final compact = text.replaceAll(RegExp(r'[\s\-.]'), '');
+    return RegExp('\\d{$minLongNumberDigits,}').hasMatch(compact);
+  }
+
+  /// Ciri rahasia laporan Ditemukan wajib diisi, kecuali penemu menyatakan
+  /// barangnya tidak punya ciri yang bisa dirahasiakan ([required] = false).
+  static String? validateSecretDetail(String? value, {required bool required}) {
+    final text = value?.trim() ?? '';
+    if (text.length > maxSecretDetailLength) {
+      return 'Ciri rahasia maksimal $maxSecretDetailLength karakter';
+    }
+    if (!required) return null;
+    if (text.length < minSecretDetailLength) {
+      return 'Tulis minimal satu ciri ($minSecretDetailLength karakter atau '
+          'lebih), atau pilih "Tidak ada ciri yang bisa dirahasiakan".';
     }
     return null;
   }

@@ -22,6 +22,7 @@ class ReportPhotoSection extends StatelessWidget {
     this.onAddFromGallery,
     this.dark = false,
     this.statusText,
+    this.statusIsWarning = false,
   });
 
   final List<ReportPhotoEntry> photos;
@@ -36,6 +37,9 @@ class ReportPhotoSection extends StatelessWidget {
   final VoidCallback? onAddFromGallery;
   final bool dark;
   final String? statusText;
+
+  /// True bila foto hampir atau sudah melewati batas waktu (FR-R11).
+  final bool statusIsWarning;
 
   Color get _muted => dark ? ReportColors.onDeepMuted : ReportColors.muted;
 
@@ -62,15 +66,24 @@ class ReportPhotoSection extends StatelessWidget {
             key: const Key('report-photo-status'),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
             decoration: BoxDecoration(
-              color: dark ? ReportColors.greenDeepField : ReportColors.mint,
+              color: statusIsWarning
+                  ? ReportColors.warnSurface
+                  : (dark ? ReportColors.greenDeepField : ReportColors.mint),
+              border: statusIsWarning
+                  ? Border.all(color: ReportColors.warnBorder)
+                  : null,
               borderRadius: BorderRadius.circular(12),
             ),
             child: Row(
               children: [
                 Icon(
-                  Icons.verified_outlined,
+                  statusIsWarning
+                      ? Icons.timer_outlined
+                      : Icons.verified_outlined,
                   size: 16,
-                  color: dark ? ReportColors.limeText : ReportColors.green,
+                  color: statusIsWarning
+                      ? ReportColors.warn
+                      : (dark ? ReportColors.limeText : ReportColors.green),
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -78,7 +91,14 @@ class ReportPhotoSection extends StatelessWidget {
                     statusText!,
                     style: TextStyle(
                       fontSize: 12,
-                      color: dark ? const Color(0xFFD6EFDB) : ReportColors.body,
+                      fontWeight: statusIsWarning
+                          ? FontWeight.w700
+                          : FontWeight.normal,
+                      color: statusIsWarning
+                          ? ReportColors.warn
+                          : (dark
+                                ? const Color(0xFFD6EFDB)
+                                : ReportColors.body),
                     ),
                   ),
                 ),
