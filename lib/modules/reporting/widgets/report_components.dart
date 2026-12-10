@@ -79,7 +79,7 @@ class ReportHeader extends StatelessWidget {
   }
 }
 
-/// Tombol ikon 44Ã—44 berbingkai (kembali, ubah, dll.).
+/// Tombol ikon 44×44 berbingkai (kembali, ubah, dll.).
 class ReportIconButton extends StatelessWidget {
   const ReportIconButton({
     super.key,

@@ -15,7 +15,8 @@ class HomeHeader extends StatelessWidget {
     required this.searchController,
     required this.onSearchChanged,
     required this.onNotificationsTap,
-    required this.onAdvancedSearchTap,
+    required this.onFilterTap,
+    this.activeFilterCount = 0,
     this.campusLabel = 'Kampus Limau Manis',
   });
 
@@ -26,7 +27,11 @@ class HomeHeader extends StatelessWidget {
   final TextEditingController searchController;
   final ValueChanged<String> onSearchChanged;
   final VoidCallback onNotificationsTap;
-  final VoidCallback onAdvancedSearchTap;
+  /// Membuka panel filter (lokasi & waktu kejadian).
+  final VoidCallback onFilterTap;
+
+  /// Jumlah filter panel yang aktif, ditampilkan sebagai lencana.
+  final int activeFilterCount;
   final String campusLabel;
 
   @override
@@ -91,7 +96,8 @@ class HomeHeader extends StatelessWidget {
           _SearchField(
             controller: searchController,
             onChanged: onSearchChanged,
-            onAdvancedSearchTap: onAdvancedSearchTap,
+            onFilterTap: onFilterTap,
+            activeFilterCount: activeFilterCount,
           ),
         ],
       ),
@@ -160,12 +166,14 @@ class _SearchField extends StatelessWidget {
   const _SearchField({
     required this.controller,
     required this.onChanged,
-    required this.onAdvancedSearchTap,
+    required this.onFilterTap,
+    required this.activeFilterCount,
   });
 
   final TextEditingController controller;
   final ValueChanged<String> onChanged;
-  final VoidCallback onAdvancedSearchTap;
+  final VoidCallback onFilterTap;
+  final int activeFilterCount;
 
   @override
   Widget build(BuildContext context) {
@@ -188,7 +196,7 @@ class _SearchField extends StatelessWidget {
                 onChanged: onChanged,
                 textInputAction: TextInputAction.search,
                 decoration: const InputDecoration(
-                  hintText: 'Cari dompet, kunci, botolâ€¦',
+                  hintText: 'Cari dompet, kunci, botol…',
                   hintStyle: TextStyle(fontSize: 14, color: ReportColors.muted),
                   border: InputBorder.none,
                   isDense: true,
@@ -198,9 +206,9 @@ class _SearchField extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.only(right: 6),
               child: IconButton(
-                key: const Key('home-advanced-search'),
-                tooltip: 'Pencarian lanjutan',
-                onPressed: onAdvancedSearchTap,
+                key: const Key('home-filter'),
+                tooltip: 'Filter lokasi & waktu',
+                onPressed: onFilterTap,
                 style: IconButton.styleFrom(
                   fixedSize: const Size(40, 40),
                   backgroundColor: const Color(0xFFE3F2E7),
@@ -209,7 +217,12 @@ class _SearchField extends StatelessWidget {
                     borderRadius: BorderRadius.circular(12),
                   ),
                 ),
-                icon: const Icon(Icons.tune_rounded),
+                icon: Badge(
+                  isLabelVisible: activeFilterCount > 0,
+                  label: Text('$activeFilterCount'),
+                  backgroundColor: ReportColors.lost,
+                  child: const Icon(Icons.tune_rounded),
+                ),
               ),
             ),
           ],

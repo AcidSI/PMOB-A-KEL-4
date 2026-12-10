@@ -16,9 +16,9 @@ import 'package:find_it/modules/reporting/widgets/report_theme.dart';
 
 /// Halaman Akun / Profil.
 ///
-/// Susunan: header hijau â†’ kartu identitas + ringkasan angka â†’
-/// menu akun (Laporan saya, Draf, Klaim & matching) â†’ pengaturan
-/// (notifikasi, privasi, bantuan, keluar) â†’ versi aplikasi.
+/// Susunan: header hijau → kartu identitas + ringkasan angka →
+/// menu akun (Laporan saya, Draf, Klaim & matching) → pengaturan
+/// (notifikasi, privasi, bantuan, keluar) → versi aplikasi.
 ///
 /// Tampilan ada di `lib/widgets/profile/`; layar ini hanya berisi
 /// pengambilan data, state kecil, dan navigasi.
@@ -33,7 +33,7 @@ class ProfileScreen extends StatefulWidget {
 }
 
 class _ProfileScreenState extends State<ProfileScreen> {
-  static const _appVersion = 'Find!t versi 1.0 Â· Kelompok 4 Mobile Programming';
+  static const _appVersion = 'Find!t versi 1.0 · Kelompok 4 Mobile Programming';
 
   late final ItemRepository _repository =
       widget.repository ?? AppData.repository;
@@ -110,7 +110,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
       _showSnack('Belum ada draf laporan.');
       return;
     }
-    // Dua draf (Hilang & Ditemukan) â†’ pilih dulu yang mana.
+    // Dua draf (Hilang & Ditemukan) → pilih dulu yang mana.
     final isFound = drafts.length == 1
         ? drafts.first
         : await showReportTypePicker(context);

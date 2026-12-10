@@ -1,5 +1,5 @@
-﻿import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+﻿import 'dart:typed_data';
+import 'package:flutter/material.dart';
 import 'package:latlong2/latlong.dart';
 
 import 'package:find_it/core/data/app_data.dart';
@@ -21,6 +21,19 @@ import 'package:find_it/modules/reporting/widgets/report_components.dart';
 import 'package:find_it/modules/reporting/widgets/report_theme.dart';
 import 'package:find_it/modules/reporting/widgets/report_photo_section.dart';
 
+/// Argumen rute `AppRoutes.addReport`. Rute juga masih menerima `bool`
+/// (isFound) agar pemanggil lama tetap berjalan.
+class ReportFormArgs {
+  final bool isFound;
+
+  /// Laporan pasangan yang sedang dilihat pengguna di halaman Detail.
+  /// Nama, kategori, warna, dan merek disalin agar tidak diketik ulang dan
+  /// skor pencocokan otomatis lebih tinggi.
+  final Item? prefillFrom;
+
+  const ReportFormArgs({required this.isFound, this.prefillFrom});
+}
+
 /// Form buat/ubah laporan (FR-R01, FR-R02, FR-R04).
 ///
 /// Form menyimpan sendiri ke repository lalu `pop` dengan `Item` yang
@@ -31,11 +44,15 @@ class AddReportScreen extends StatefulWidget {
   final Item? editItem;
   final ItemRepository? repository;
 
+  /// Lihat [ReportFormArgs.prefillFrom].
+  final Item? prefillFrom;
+
   const AddReportScreen({
     super.key,
     required this.isFound,
     this.editItem,
     this.repository,
+    this.prefillFrom,
   });
 
   @override
@@ -50,7 +67,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
   final _brandController = TextEditingController();
   final _secretDetailController = TextEditingController();
   final _locationController = TextEditingController();
-  final _whatsappController = TextEditingController();
   final _keepingNoteController = TextEditingController();
   final _imagePicker = const DeviceImagePicker();
   final _locationService = const LocationService();
@@ -106,7 +122,11 @@ class _AddReportScreenState extends State<AddReportScreen> {
     if (item != null) {
       _fillFromItem(item);
     } else {
-      _pendingDraft = AppData.reportDrafts.read(isFound: widget.isFound);
+      if (widget.prefillFrom case final source?) {
+        _fillFromCounterpart(source);
+      } else {
+        _pendingDraft = AppData.reportDrafts.read(isFound: widget.isFound);
+      }
       _useTimeRange = !widget.isFound;
       if (_useTimeRange) {
         _eventStart = _eventEnd.subtract(const Duration(hours: 2));
@@ -124,7 +144,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
     _brandController,
     _secretDetailController,
     _locationController,
-    _whatsappController,
     _keepingNoteController,
   ];
 
@@ -137,7 +156,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
     _brandController.text = item.brand ?? '';
     _secretDetailController.text = item.secretDetail ?? '';
     _locationController.text = item.location;
-    _whatsappController.text = item.whatsapp ?? '';
     _keepingNoteController.text = item.keepingNote ?? '';
     _category = ReportCategories.byName(item.category) != null
         ? item.category
@@ -158,6 +176,19 @@ class _AddReportScreenState extends State<AddReportScreen> {
     }
   }
 
+  /// Mengisi form dari laporan pasangan yang sedang dilihat di Detail
+  /// (Hilang ↔ Ditemukan). Lokasi, waktu, deskripsi, dan ciri rahasia
+  /// sengaja tidak disalin: pelapor mengisi keadaannya sendiri.
+  void _fillFromCounterpart(Item source) {
+    _nameController.text = source.nameItem;
+    _colorController.text = source.color ?? '';
+    _brandController.text = source.brand ?? '';
+    _category = ReportCategories.byName(source.category) != null
+        ? source.category
+        : ReportCategories.fromLegacy(source.category);
+    _category2 = source.category2;
+  }
+
   void _applyDraft(ReportDraft draft) {
     setState(() {
       _nameController.text = draft.name;
@@ -166,7 +197,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
       _colorController.text = draft.color;
       _brandController.text = draft.brand;
       _secretDetailController.text = draft.secretDetail;
-      _whatsappController.text = draft.whatsapp;
       _keepingNoteController.text = draft.keepingNote;
       _category = draft.category;
       _category2 = draft.category2;
@@ -213,7 +243,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
     color: _colorController.text,
     brand: _brandController.text,
     secretDetail: _secretDetailController.text,
-    whatsapp: _whatsappController.text,
     keepingNote: _keepingNoteController.text,
     keeping: _keeping,
     latitude: _latitude,
@@ -568,10 +597,9 @@ class _AddReportScreenState extends State<AddReportScreen> {
       if (Validators.reportDescription(_descriptionController.text) != null)
         'deskripsi',
       if (Validators.reportLocation(_locationController.text) != null) 'lokasi',
-      if (Validators.reportSecretDetail(_secretDetailController.text) != null)
-        'detail pembeda',
-      if (Validators.reportWhatsapp(_whatsappController.text) != null)
-        'nomor WhatsApp',
+      if (widget.isFound &&
+          Validators.reportSecretDetail(_secretDetailController.text) != null)
+        'ciri rahasia',
     ];
     if (invalid.isEmpty) return 'Periksa kembali isian yang ditandai merah.';
     return 'Lengkapi atau perbaiki: ${invalid.join(', ')}.';
@@ -806,8 +834,19 @@ class _AddReportScreenState extends State<AddReportScreen> {
       approximate = true;
     }
     final photos = _photos.map((p) => p.bytes).toList();
+    final existingDetails = widget.editItem?.verificationDetails ?? const [];
+    // Ciri rahasia hanya diisi penemu (laporan Ditemukan). Pemilik barang
+    // menyebutkan cirinya saat mengajukan klaim, jadi tidak diminta dua kali.
     final secret = _optionalValue(_secretDetailController.text);
-    final verificationDetails = secret == null ? <String>[] : [secret];
+    final verificationDetails = !widget.isFound
+        ? existingDetails
+        : (secret == null ? <String>[] : [secret]);
+    // WhatsApp diambil dari Profil, hanya untuk penemu (dibuka ke pengklaim
+    // setelah klaim disetujui). Pengklaim mengisinya di form klaim.
+    final profileWhatsapp = _optionalValue(AppSession.whatsapp ?? '');
+    final whatsapp = widget.isFound
+        ? (profileWhatsapp ?? widget.editItem?.whatsapp)
+        : widget.editItem?.whatsapp;
     final hasUnverifiedPhoto =
         widget.isFound && _photos.any((p) => p.isUnverified);
     final keepingNote = _keeping == ItemKeeping.atSecurityPost
@@ -833,8 +872,8 @@ class _AddReportScreenState extends State<AddReportScreen> {
         brand: _optionalValue(_brandController.text),
         clearBrand: _optionalValue(_brandController.text) == null,
         verificationDetails: verificationDetails,
-        whatsapp: _optionalValue(_whatsappController.text),
-        clearWhatsapp: _optionalValue(_whatsappController.text) == null,
+        whatsapp: whatsapp,
+        clearWhatsapp: whatsapp == null,
         keeping: _keeping,
         keepingNote: keepingNote,
         clearKeepingNote: keepingNote == null,
@@ -868,7 +907,7 @@ class _AddReportScreenState extends State<AddReportScreen> {
       ownerId: userId,
       isOwner: true,
       verificationDetails: verificationDetails,
-      whatsapp: _optionalValue(_whatsappController.text),
+      whatsapp: whatsapp,
       latitude: latitude,
       longitude: longitude,
       isLocationApproximate: approximate,
@@ -895,9 +934,9 @@ class _AddReportScreenState extends State<AddReportScreen> {
   // =============================================================== Build
   //
   // Susunan mengikuti kanvas desain:
-  //  - Hilang   : 1 Barang Â· 2 Kapan & di mana Â· 3 Foto Â· Data privat
-  //  - Ditemukan: Foto (kartu gelap) Â· Detail barang Â· Keberadaan barang Â·
-  //               Pertanyaan untuk pemilik
+  //  - Hilang   : 1 Barang · 2 Kapan & di mana · 3 Foto
+  //  - Ditemukan: Foto (kartu gelap) · Detail barang · Keberadaan barang ·
+  //               Ciri rahasia untuk verifikasi
 
   @override
   Widget build(BuildContext context) {
@@ -907,13 +946,12 @@ class _AddReportScreenState extends State<AddReportScreen> {
             _buildPhotoCard(),
             _buildFoundDetailsCard(locked),
             _buildKeepingCard(),
-            _buildPrivateCard(locked),
+            _buildSecretCard(locked),
           ]
         : <Widget>[
             _buildItemCard(locked),
             _buildWhenWhereCard(locked),
             _buildPhotoCard(),
-            _buildPrivateCard(locked),
           ];
 
     return PopScope<Item>(
@@ -957,6 +995,17 @@ class _AddReportScreenState extends State<AddReportScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      if (widget.prefillFrom case final source?) ...[
+                        ReportBanner(
+                          tone: ReportBannerTone.info,
+                          icon: Icons.link,
+                          text:
+                              'Nama, kategori, warna, dan merek terisi dari '
+                              'laporan "${source.nameItem}". Periksa lalu '
+                              'lengkapi sisanya.',
+                        ),
+                        const SizedBox(height: 14),
+                      ],
                       if (_pendingDraft case final draft?) ...[
                         _buildDraftBanner(draft),
                         const SizedBox(height: 14),
@@ -1152,23 +1201,25 @@ class _AddReportScreenState extends State<AddReportScreen> {
       return age;
     }
     final distance = ReportRules.haversineMeters(photoLat, photoLng, lat, lng);
-    return '$age Â· ${distance.round()} m dari titik laporan';
+    return '$age · ${distance.round()} m dari titik laporan';
   }
 
-  Widget _buildPrivateCard(bool locked) {
+  /// Khusus laporan Ditemukan: ciri yang hanya diketahui pemilik asli,
+  /// dipakai penemu untuk menilai jawaban pengklaim.
+  Widget _buildSecretCard(bool locked) {
+    final whatsapp = AppSession.whatsapp?.trim() ?? '';
     return ReportSectionCard(
       dark: true,
       icon: Icons.lock_outline,
-      title: widget.isFound ? 'Pertanyaan untuk pemilik' : 'Data privat',
-      subtitle: widget.isFound
-          ? 'Ciri yang hanya diketahui pemilik asli. Tidak tampil publik; '
-                'dipakai untuk menguji klaim.'
-          : 'Tidak tampil di laporan publik.',
+      title: 'Ciri rahasia untuk verifikasi',
+      subtitle:
+          'Tulis ciri yang hanya diketahui pemilik asli. Tidak tampil publik; '
+          'pengklaim harus menyebutkannya.',
       children: [
         ReportField(
           dark: true,
-          label: 'Detail pembeda rahasia',
-          helper: 'Hanya Anda yang melihatnya saat memverifikasi klaim.',
+          label: 'Ciri rahasia (disarankan)',
+          helper: 'Hanya kamu yang melihatnya saat meninjau klaim.',
           child: TextFormField(
             key: const Key('report-secret-detail'),
             controller: _secretDetailController,
@@ -1181,29 +1232,20 @@ class _AddReportScreenState extends State<AddReportScreen> {
             style: const TextStyle(color: Colors.white, fontSize: 14),
             decoration: reportInputDecoration(
               dark: true,
-              hint: widget.isFound
-                  ? 'mis. isi dompet, wallpaper HP'
-                  : 'mis. ada stiker kucing di bagian bawah',
+              hint: 'mis. isi dompet, wallpaper HP, goresan di sudut',
             ),
           ),
         ),
-        ReportField(
-          dark: true,
-          label: 'Nomor WhatsApp (opsional)',
-          helper:
-              'Dibagikan hanya setelah klaim disetujui dan kedua pihak '
-              'setuju bertukar kontak.',
-          child: TextFormField(
-            key: const Key('report-whatsapp'),
-            controller: _whatsappController,
-            enabled: !_isSubmitting,
-            keyboardType: TextInputType.phone,
-            validator: Validators.reportWhatsapp,
-            inputFormatters: [
-              FilteringTextInputFormatter.allow(RegExp(r'[0-9+\s\-]')),
-            ],
-            style: const TextStyle(color: Colors.white, fontSize: 14),
-            decoration: reportInputDecoration(dark: true, hint: '081234567890'),
+        Text(
+          whatsapp.isEmpty
+              ? 'Nomor WhatsApp belum diisi di Profil. Isi di menu Akun agar '
+                    'bisa bertukar kontak setelah klaim disetujui.'
+              : 'WhatsApp dari Profil ($whatsapp) dibagikan hanya setelah '
+                    'klaim disetujui dan kedua pihak setuju.',
+          key: const Key('report-whatsapp-info'),
+          style: const TextStyle(
+            fontSize: 12,
+            color: ReportColors.onDeepMuted,
           ),
         ),
       ],
@@ -1400,7 +1442,7 @@ class _AddReportScreenState extends State<AddReportScreen> {
           style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
         ),
         subtitle: const Text(
-          'Isi rentang waktu, mis. 10.00â€“13.00',
+          'Isi rentang waktu, mis. 10.00–13.00',
           style: TextStyle(fontSize: 12, color: ReportColors.muted),
         ),
       ),

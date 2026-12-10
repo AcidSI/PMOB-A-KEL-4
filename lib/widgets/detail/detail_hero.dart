@@ -18,6 +18,7 @@ class DetailHero extends StatelessWidget {
     required this.onPhotoChanged,
     required this.onBack,
     this.onOpenMap,
+    this.onOpenPhoto,
   });
 
   final Item item;
@@ -31,6 +32,12 @@ class DetailHero extends StatelessWidget {
   /// Null = laporan tanpa koordinat, tombol peta disembunyikan.
   final VoidCallback? onOpenMap;
 
+  /// Dipanggil saat foto diketuk, dengan indeks foto yang sedang tampil.
+  /// Null = foto tidak bisa dibuka layar penuh.
+  final ValueChanged<int>? onOpenPhoto;
+
+  bool get _hasImage => item.photos.isNotEmpty || item.assetPath != null;
+
   @override
   Widget build(BuildContext context) {
     final topInset = MediaQuery.paddingOf(context).top;
@@ -41,7 +48,11 @@ class DetailHero extends StatelessWidget {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          _DetailPhotos(item: item, onPhotoChanged: onPhotoChanged),
+          _DetailPhotos(
+            item: item,
+            onPhotoChanged: onPhotoChanged,
+            onTap: onOpenPhoto == null ? null : () => onOpenPhoto!(photoIndex),
+          ),
           // Bayangan atas: menjaga ikon status bar & tombol tetap kontras.
           const Positioned(
             left: 0,
@@ -82,12 +93,14 @@ class DetailHero extends StatelessWidget {
                 onPressed: onOpenMap!,
               ),
             ),
-          if (photoCount > 1)
+          if (photoCount > 1 || (onOpenPhoto != null && _hasImage))
             Positioned(
               right: 16,
               // Di atas lengkung kartu putih yang menumpuk foto.
               bottom: 44,
-              child: _PhotoCounter(index: photoIndex, total: photoCount),
+              child: IgnorePointer(
+                child: _PhotoCounter(index: photoIndex, total: photoCount),
+              ),
             ),
         ],
       ),
@@ -96,10 +109,24 @@ class DetailHero extends StatelessWidget {
 }
 
 class _DetailPhotos extends StatelessWidget {
-  const _DetailPhotos({required this.item, required this.onPhotoChanged});
+  const _DetailPhotos({
+    required this.item,
+    required this.onPhotoChanged,
+    this.onTap,
+  });
 
   final Item item;
   final ValueChanged<int> onPhotoChanged;
+  final VoidCallback? onTap;
+
+  Widget _tappable(Widget child) => onTap == null
+      ? child
+      : GestureDetector(
+          key: const Key('detail-photo-open'),
+          behavior: HitTestBehavior.opaque,
+          onTap: onTap,
+          child: child,
+        );
 
   @override
   Widget build(BuildContext context) {
@@ -108,12 +135,13 @@ class _DetailPhotos extends StatelessWidget {
         key: const Key('detail-photos'),
         itemCount: item.photos.length,
         onPageChanged: onPhotoChanged,
-        itemBuilder: (_, index) =>
-            Image.memory(item.photos[index], fit: BoxFit.cover),
+        itemBuilder: (_, index) => _tappable(
+          Image.memory(item.photos[index], fit: BoxFit.cover),
+        ),
       );
     }
     if (item.assetPath case final asset?) {
-      return Image.asset(asset, fit: BoxFit.cover);
+      return _tappable(Image.asset(asset, fit: BoxFit.cover));
     }
     return ColoredBox(
       color: ReportColors.typeTint(item.isFound),
@@ -144,14 +172,15 @@ class _PhotoCounter extends StatelessWidget {
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(
-            Icons.photo_library_outlined,
+          Icon(
+            total > 1 ? Icons.photo_library_outlined : Icons.zoom_out_map,
             size: 14,
             color: Colors.white,
           ),
           const SizedBox(width: 6),
           Text(
-            '${index + 1}/$total',
+            // Satu foto: penanda bahwa foto bisa diketuk untuk diperbesar.
+            total > 1 ? '${index + 1}/$total' : 'Perbesar',
             style: const TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w700,

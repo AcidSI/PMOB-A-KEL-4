@@ -138,7 +138,7 @@ class Item {
 
   /// Kepemilikan laporan: dibuat di sesi ini ([isOwner]) atau ownerId cocok.
   bool isOwnedBy(String? userId) =>
-      isOwner || (userId != null && ownerId != null && ownerId == userId);
+      userId != null && ownerId != null && ownerId == userId;
 
   bool get isClosedByOwner =>
       status == ReportStatus.resolved && closedReason != null;

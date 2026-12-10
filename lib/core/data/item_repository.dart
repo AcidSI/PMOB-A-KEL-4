@@ -80,7 +80,7 @@ class ItemRepository {
       isFound: false,
       category: 'Botol & Perlengkapan Makan',
       color: 'Hijau',
-      brand: 'smÃ¤tt',
+      brand: 'smätt',
       reporter: 'Pelapor',
       ownerId: 'reporter:sample-tumbler',
       assetPath: 'assets/images/tumbler.jpg',

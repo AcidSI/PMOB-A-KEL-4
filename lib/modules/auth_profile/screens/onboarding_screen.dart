@@ -18,7 +18,7 @@ class OnboardingPageData {
   });
 }
 
-/// Onboarding 3 halaman: Laporkan â†’ Dicocokkan â†’ Kembali ke pemilik.
+/// Onboarding 3 halaman: Laporkan → Dicocokkan → Kembali ke pemilik.
 /// Bisa digeser atau memakai tombol; "Lewati"/"Mulai sekarang" menandai
 /// onboarding selesai lalu menuju halaman Masuk.
 class OnboardingScreen extends StatefulWidget {

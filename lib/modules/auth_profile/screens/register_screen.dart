@@ -91,7 +91,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     final text = value?.trim() ?? '';
     if (text.isEmpty) return 'NIM / NIP wajib diisi';
     if (!RegExp(r'^\d{8,20}$').hasMatch(text)) {
-      return 'NIM / NIP hanya berisi angka (8â€“20 digit)';
+      return 'NIM / NIP hanya berisi angka (8–20 digit)';
     }
     return null;
   }

@@ -9,7 +9,7 @@ import 'package:find_it/modules/reporting/widgets/report_theme.dart';
 ///
 /// [dark] dipakai untuk laporan Found (kartu hijau tua di atas form).
 /// [statusText] menampilkan hasil cek foto kamera, mis. "Diambil 2 menit
-/// lalu Â· 40 m dari titik laporan".
+/// lalu · 40 m dari titik laporan".
 class ReportPhotoSection extends StatelessWidget {
   const ReportPhotoSection({
     super.key,

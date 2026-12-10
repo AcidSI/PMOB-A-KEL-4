@@ -18,7 +18,6 @@ class ReportDraft {
   final String color;
   final String brand;
   final String secretDetail;
-  final String whatsapp;
   final String keepingNote;
   final ItemKeeping? keeping;
   final double? latitude;
@@ -28,7 +27,7 @@ class ReportDraft {
   final DateTime? eventEnd;
 
   /// Hanya foto galeri yang ikut disimpan. Foto kamera Found tidak disimpan
-  /// karena harus segar (FR-R11: â‰¤ 30 menit).
+  /// karena harus segar (FR-R11: ≤ 30 menit).
   final List<Uint8List> galleryPhotos;
   final DateTime savedAt;
 
@@ -42,7 +41,6 @@ class ReportDraft {
     required this.color,
     required this.brand,
     required this.secretDetail,
-    required this.whatsapp,
     required this.keepingNote,
     required this.keeping,
     required this.latitude,

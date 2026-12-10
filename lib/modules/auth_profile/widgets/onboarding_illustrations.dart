@@ -205,7 +205,7 @@ class MatchIllustration extends StatelessWidget {
           child: _ReportCard(
             isFound: false,
             title: 'Tumbler hijau',
-            meta: 'Perpustakaan Â· 10.00â€“13.00',
+            meta: 'Perpustakaan · 10.00–13.00',
           ),
         ),
         Positioned(
@@ -214,7 +214,7 @@ class MatchIllustration extends StatelessWidget {
           child: _ReportCard(
             isFound: true,
             title: 'Botol hijau',
-            meta: 'Perpustakaan Â· 13.40',
+            meta: 'Perpustakaan · 13.40',
           ),
         ),
         Positioned(left: 150, top: 158, child: _LinkBadge()),

@@ -48,7 +48,7 @@ class ReportRules {
   // ------------------------------------------------------------ Foto Found
 
   /// FR-R11: foto kamera pada laporan Found harus diambil paling lama
-  /// 30 menit sebelum dikirim dan (jika koordinat tersedia) â‰¤ 500 m dari
+  /// 30 menit sebelum dikirim dan (jika koordinat tersedia) ≤ 500 m dari
   /// titik laporan. Mengembalikan pesan error, atau null jika lolos.
   static String? validateFoundPhoto({
     required DateTime? takenAt,
@@ -120,7 +120,7 @@ class ReportRules {
   }
 
   /// FR-R07: pada kategori sensitif, judul tidak boleh memuat nomor kartu atau
-  /// dokumen (deretan â‰¥ 6 angka).
+  /// dokumen (deretan ≥ 6 angka).
   static String? validateSensitiveTitle(String? categoryName, String title) {
     if (!ReportCategories.isSensitiveName(categoryName)) return null;
     final compact = title.replaceAll(RegExp(r'[\s\-.]'), '');
@@ -131,7 +131,7 @@ class ReportRules {
     return null;
   }
 
-  /// Nomor WhatsApp opsional: 08xx / 628xx / +628xx, 10â€“15 digit.
+  /// Nomor WhatsApp opsional: 08xx / 628xx / +628xx, 10–15 digit.
   static String? validateWhatsapp(String? value) {
     final text = value?.trim() ?? '';
     if (text.isEmpty) return null;
@@ -227,7 +227,7 @@ class ReportRules {
   }
 
   /// Mencari laporan milik pengguna yang sama yang kemungkinan duplikat:
-  /// jenis & kategori sama, masih aktif, dibuat â‰¤ 24 jam, nama mirip.
+  /// jenis & kategori sama, masih aktif, dibuat ≤ 24 jam, nama mirip.
   static Item? findPossibleDuplicate(
     Iterable<Item> items, {
     required String? userId,

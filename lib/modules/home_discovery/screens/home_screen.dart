@@ -11,7 +11,9 @@ import 'package:find_it/modules/reporting/models/report_category.dart';
 import 'package:find_it/core/routes/app_routes.dart';
 import 'package:find_it/core/services/app_session.dart';
 import 'package:find_it/modules/matching_claim/services/matching_service.dart';
+import 'package:find_it/modules/home_discovery/utils/report_search.dart';
 import 'package:find_it/modules/home_discovery/widgets/home_bottom_nav.dart';
+import 'package:find_it/modules/home_discovery/widgets/home_filter_sheet.dart';
 import 'package:find_it/modules/home_discovery/widgets/home_header.dart';
 import 'package:find_it/modules/home_discovery/widgets/home_sections.dart';
 import 'package:find_it/modules/reporting/widgets/report_components.dart';
@@ -20,11 +22,11 @@ import 'package:find_it/core/widgets/state_views.dart';
 
 enum ViewStatus { loading, success, error }
 
-/// Beranda Find!t (desain "A Â· Aksi cepat").
+/// Beranda Find!t (desain "A · Aksi cepat").
 ///
-/// Susunan: header (sapaan, notifikasi, pencarian) â†’ aksi cepat
-/// Hilang/Ditemukan â†’ banner kecocokan (Modul 3) â†’ Laporan saya â†’
-/// filter kategori & jenis â†’ daftar laporan terbaru â†’ navigasi bawah.
+/// Susunan: header (sapaan, notifikasi, pencarian) → aksi cepat
+/// Hilang/Ditemukan → banner kecocokan (Modul 3) → Laporan saya →
+/// filter kategori & jenis → daftar laporan terbaru → navigasi bawah.
 ///
 /// Widget tampilan ada di `lib/widgets/home/`; layar ini hanya berisi
 /// state, pengambilan data, dan navigasi.
@@ -50,6 +52,9 @@ class _HomeScreenState extends State<HomeScreen> {
   String _errorMessage = '';
   String _typeFilter = 'Semua';
   String? _categoryFilter;
+
+  /// Filter lokasi & waktu dari panel filter di kotak pencarian.
+  HomeFilters _filters = const HomeFilters();
 
   final bool _simulateError = false;
 
@@ -109,10 +114,18 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() => _items = _repository.visibleItemsFor(_userId));
   }
 
-  /// Laporan setelah filter jenis, kategori, dan kata kunci.
+  /// Laporan setelah filter jenis, kategori, lokasi, waktu, dan kata kunci.
+  ///
+  /// Kata kunci dicari lewat [ReportSearch]: setiap kata harus cocok di
+  /// salah satu kolom laporan, salah ketik ringan masih ditemukan, dan
+  /// hasilnya diurutkan dari yang paling cocok. Tanpa kata kunci, urutan
+  /// tetap terbaru dulu.
   List<Item> get _filteredItems {
-    final query = _searchController.text.trim().toLowerCase();
-    return _items.where((item) {
+    final words = ReportSearch.words(_searchController.text);
+    final now = DateTime.now();
+    final results = <(Item, double, int)>[];
+    for (var index = 0; index < _items.length; index++) {
+      final item = _items[index];
       final matchesType = switch (_typeFilter) {
         'Hilang' => !item.isFound,
         'Ditemukan' => item.isFound,
@@ -122,14 +135,42 @@ class _HomeScreenState extends State<HomeScreen> {
           _categoryFilter == null ||
           item.category == _categoryFilter ||
           item.category2 == _categoryFilter;
-      final matchesQuery =
-          query.isEmpty ||
-          item.nameItem.toLowerCase().contains(query) ||
-          item.subtitle.toLowerCase().contains(query) ||
-          item.location.toLowerCase().contains(query) ||
-          item.category.toLowerCase().contains(query);
-      return matchesType && matchesCategory && matchesQuery;
-    }).toList();
+      if (!matchesType || !matchesCategory || !_filters.matches(item, now)) {
+        continue;
+      }
+      final score = ReportSearch.score(item, words);
+      if (score != null) results.add((item, score, index));
+    }
+    if (words.isNotEmpty) {
+      // Skor tertinggi dulu; bila sama, urutan asal (terbaru) dipertahankan.
+      results.sort((a, b) {
+        final byScore = b.$2.compareTo(a.$2);
+        return byScore != 0 ? byScore : a.$3.compareTo(b.$3);
+      });
+    }
+    return [for (final result in results) result.$1];
+  }
+
+  Future<void> _openFilters() async {
+    FocusScope.of(context).unfocus();
+    final result = await showHomeFilterSheet(context, _filters);
+    if (!mounted || result == null) return;
+    setState(() => _filters = result);
+  }
+
+  bool get _hasActiveSearch =>
+      _searchController.text.trim().isNotEmpty ||
+      _categoryFilter != null ||
+      _typeFilter != 'Semua' ||
+      _filters.activeCount > 0;
+
+  void _clearSearchAndFilters() {
+    setState(() {
+      _searchController.clear();
+      _categoryFilter = null;
+      _typeFilter = 'Semua';
+      _filters = const HomeFilters();
+    });
   }
 
   /// Laporan milik pengguna untuk kartu ringkas: yang segera berakhir
@@ -199,6 +240,7 @@ class _HomeScreenState extends State<HomeScreen> {
       _items = _repository.visibleItemsFor(_userId);
       _typeFilter = 'Semua';
       _categoryFilter = null;
+      _filters = const HomeFilters();
       _searchController.clear();
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -353,8 +395,8 @@ class _HomeScreenState extends State<HomeScreen> {
             searchController: _searchController,
             onSearchChanged: (_) => setState(() {}),
             onNotificationsTap: _openMatching,
-            onAdvancedSearchTap: () =>
-                Navigator.pushNamed<void>(context, AppRoutes.advancedSearch),
+            onFilterTap: _openFilters,
+            activeFilterCount: _filters.activeCount,
           ),
           // Kartu aksi cepat menumpang di lengkungan bawah header.
           HomeHeaderOverlap(child: _buildQuickActions()),
@@ -402,12 +444,26 @@ class _HomeScreenState extends State<HomeScreen> {
               onChanged: (value) => setState(() => _typeFilter = value),
             ),
           ),
+          if (_filters.activeCount > 0) ...[
+            const SizedBox(height: 10),
+            _padded(_buildActiveFilters()),
+          ],
           const SizedBox(height: 14),
-          if (items.isEmpty)
+          if (items.isEmpty) ...[
             const SizedBox(
               height: 180,
               child: EmptyView(message: 'Tidak ada laporan yang cocok.'),
-            )
+            ),
+            if (_hasActiveSearch)
+              Center(
+                child: TextButton.icon(
+                  key: const Key('home-clear-search'),
+                  onPressed: _clearSearchAndFilters,
+                  icon: const Icon(Icons.filter_alt_off_outlined),
+                  label: const Text('Hapus pencarian & filter'),
+                ),
+              ),
+          ]
           else
             for (final item in items) ...[
               _padded(
@@ -421,6 +477,35 @@ class _HomeScreenState extends State<HomeScreen> {
             ],
         ],
       ),
+    );
+  }
+
+  /// Filter panel yang aktif, masing-masing bisa dihapus.
+  Widget _buildActiveFilters() {
+    final landmark = _filters.landmark;
+    final dayLabel = _filters.dayLabel;
+    return Wrap(
+      spacing: 8,
+      runSpacing: 8,
+      children: [
+        if (landmark != null)
+          InputChip(
+            key: const Key('home-active-landmark'),
+            avatar: const Icon(Icons.place_outlined, size: 16),
+            label: Text(landmark),
+            onPressed: _openFilters,
+            onDeleted: () =>
+                setState(() => _filters = _filters.withoutLandmark()),
+          ),
+        if (dayLabel != null)
+          InputChip(
+            key: const Key('home-active-days'),
+            avatar: const Icon(Icons.schedule_rounded, size: 16),
+            label: Text(dayLabel),
+            onPressed: _openFilters,
+            onDeleted: () => setState(() => _filters = _filters.withoutDays()),
+          ),
+      ],
     );
   }
 

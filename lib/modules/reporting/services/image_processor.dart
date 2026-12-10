@@ -3,11 +3,11 @@ import 'dart:ui' as ui;
 
 import 'package:find_it/modules/reporting/domain/report_rules.dart';
 
-/// Kompresi foto di perangkat agar â‰¤ 2 MB per foto (NFR-05).
+/// Kompresi foto di perangkat agar ≤ 2 MB per foto (NFR-05).
 class ImageProcessor {
   const ImageProcessor._();
 
-  /// Menurunkan kualitas bertahap sampai ukuran â‰¤ [maxBytes].
+  /// Menurunkan kualitas bertahap sampai ukuran ≤ [maxBytes].
   /// [force] = true memaksa decode dan encode ulang meski ukuran sudah kecil.
   static Future<Uint8List> compressToLimit(
     Uint8List bytes, {

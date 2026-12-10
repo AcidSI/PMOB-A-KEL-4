@@ -31,7 +31,7 @@ void paintImageWithBlur(Canvas canvas, ui.Image image, List<Rect> rects) {
 
 /// Alat blur manual untuk menyamarkan data sensitif pada foto (FR-R07).
 /// Pengguna menggeser jari untuk menandai kotak area; hasilnya dikembalikan
-/// sebagai JPEG â‰¤ 2 MB lewat `Navigator.pop`. File asli tidak disimpan.
+/// sebagai JPEG ≤ 2 MB lewat `Navigator.pop`. File asli tidak disimpan.
 class BlurEditorScreen extends StatefulWidget {
   final Uint8List imageBytes;
   const BlurEditorScreen({super.key, required this.imageBytes});

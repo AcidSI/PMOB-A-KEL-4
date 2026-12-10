@@ -11,11 +11,13 @@ import 'package:find_it/modules/matching_claim/models/match.dart';
 import 'package:find_it/modules/matching_claim/screens/claim_screens.dart';
 import 'package:find_it/modules/matching_claim/services/matching_service.dart';
 import 'package:find_it/modules/reporting/domain/report_rules.dart';
+import 'package:find_it/modules/reporting/screens/add_report_screen.dart';
 import 'package:find_it/modules/reporting/widgets/report_actions.dart';
 import 'package:find_it/modules/reporting/widgets/report_components.dart';
 import 'package:find_it/modules/reporting/widgets/report_theme.dart';
 import 'package:find_it/widgets/detail/detail_hero.dart';
 import 'package:find_it/widgets/detail/detail_sections.dart';
+import 'package:find_it/widgets/detail/photo_viewer_screen.dart';
 
 /// Detail laporan (FR-R03) beserta aksi pemilik: ubah (FR-R04), hapus
 /// (FR-R05), perpanjang & tutup laporan (FR-R10).
@@ -184,12 +186,13 @@ class _DetailScreenState extends State<DetailScreen> {
     if (mounted) _reloadItem();
   }
 
-  /// Buka form laporan. Form Modul 1 menyimpan laporan & memicu matching.
+  /// Buka form laporan yang terisi dari laporan ini (nama, kategori, warna,
+  /// merek). Form Modul 1 menyimpan laporan & memicu matching.
   Future<void> _createReport({required bool isFound}) async {
     final created = await Navigator.pushNamed<Item>(
       context,
       AppRoutes.addReport,
-      arguments: isFound,
+      arguments: ReportFormArgs(isFound: isFound, prefillFrom: _item),
     );
     if (!mounted || created == null) return;
     _matching.refreshMatches();
@@ -227,8 +230,8 @@ class _DetailScreenState extends State<DetailScreen> {
         label: 'Saya menemukan barang ini',
         icon: Icons.volunteer_activism_outlined,
         hint:
-            'Buat laporan temuan dengan foto langsung. Sistem akan '
-            'mencocokkannya dengan laporan ini.',
+            'Foto barangnya langsung. Nama, kategori, warna, dan merek '
+            'sudah terisi dari laporan ini.',
         onPressed: () => _createReport(isFound: true),
       );
     }
@@ -276,8 +279,8 @@ class _DetailScreenState extends State<DetailScreen> {
       label: 'Ini milikku? Laporkan kehilangan',
       icon: Icons.search_rounded,
       hint:
-          'Klaim diajukan lewat laporan kehilangan yang cocok dengan '
-          'barang ini.',
+          'Data barang ini sudah terisi. Lengkapi lokasi dan waktu hilang, '
+          'lalu ajukan klaim bila cocok.',
       onPressed: () => _createReport(isFound: false),
     );
   }
@@ -307,6 +310,11 @@ class _DetailScreenState extends State<DetailScreen> {
                 onPhotoChanged: (index) => setState(() => _photoIndex = index),
                 onBack: () => Navigator.maybePop(context),
                 onOpenMap: item.hasCoordinates ? _openMap : null,
+                onOpenPhoto: (index) => openPhotoViewer(
+                  context,
+                  item: item,
+                  initialIndex: index,
+                ),
               ),
               Padding(
                 padding: EdgeInsets.only(

@@ -7,7 +7,6 @@ import 'package:find_it/modules/matching_claim/screens/chat_screen.dart';
 import 'package:find_it/modules/home_discovery/screens/detail_screen.dart';
 import 'package:find_it/modules/home_discovery/screens/home_screen.dart';
 import 'package:find_it/modules/auth_profile/screens/login_screen.dart';
-import 'package:find_it/modules/home_discovery/screens/lost_item_list_screen.dart';
 import 'package:find_it/modules/location_discovery/screens/map_discovery_screen.dart';
 import 'package:find_it/modules/matching_claim/screens/matching_screen.dart';
 import 'package:find_it/modules/reporting/screens/my_reports_screen.dart';
@@ -30,7 +29,6 @@ class AppRoutes {
   static const String editReport = '/laporan/ubah';
   static const String myReports = '/laporan/saya';
   static const String chat = '/chat';
-  static const String advancedSearch = '/pencarian-lanjutan';
   static const String matches = '/matching';
   static const String register = '/register';
   static const String mapDiscovery = '/peta-discovery';
@@ -64,11 +62,6 @@ class AppRoutes {
           builder: (_) => const RegisterScreen(),
           settings: settings,
         );
-      case advancedSearch:
-        return MaterialPageRoute<void>(
-          builder: (_) => const LostItemListScreen(),
-          settings: settings,
-        );
       case matches:
         final arguments = settings.arguments;
         if (arguments is MatchingService) {
@@ -89,11 +82,21 @@ class AppRoutes {
         }
         return _notFound(settings);
       case addReport:
-        // Argumen: bool isFound.
+        // Argumen: bool isFound, atau ReportFormArgs (isFound + laporan
+        // pasangan untuk mengisi form, dari tombol di halaman Detail).
         final arguments = settings.arguments;
         if (arguments is bool) {
           return MaterialPageRoute<Item>(
             builder: (_) => AddReportScreen(isFound: arguments),
+            settings: settings,
+          );
+        }
+        if (arguments is ReportFormArgs) {
+          return MaterialPageRoute<Item>(
+            builder: (_) => AddReportScreen(
+              isFound: arguments.isFound,
+              prefillFrom: arguments.prefillFrom,
+            ),
             settings: settings,
           );
         }

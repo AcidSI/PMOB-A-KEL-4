@@ -185,12 +185,12 @@ class _MiniReportCard extends StatelessWidget {
         : verifying
         ? ('Diverifikasi', ReportColors.warn, ReportColors.warnTint)
         : (
-            item.isFound ? 'Ditemukan Â· Aktif' : 'Hilang Â· Aktif',
+            item.isFound ? 'Ditemukan · Aktif' : 'Hilang · Aktif',
             ReportColors.typeColor(item.isFound),
             ReportColors.typeTint(item.isFound),
           );
     final caption = expiring
-        ? '$days hari lagi Â· perpanjang'
+        ? '$days hari lagi · perpanjang'
         : verifying
         ? 'Ada klaim masuk'
         : days != null
@@ -370,7 +370,7 @@ class HomeReportCard extends StatelessWidget {
         ? '${item.location} (perkiraan)'
         : item.location;
     final keeping = item.keeping == ItemKeeping.atSecurityPost
-        ? ' Â· dititipkan'
+        ? ' · dititipkan'
         : '';
     return Material(
       color: ReportColors.surface,

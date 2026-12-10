@@ -164,7 +164,7 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
                       padding: const EdgeInsets.only(right: 8),
                       child: ReportChoicePill(
                         key: Key('my-reports-tab-${tab.name}'),
-                        label: '${tab.label} Â· ${counts[tab]}',
+                        label: '${tab.label} · ${counts[tab]}',
                         selected: _tab == tab,
                         onSelected: (_) => setState(() => _tab = tab),
                       ),
@@ -260,7 +260,7 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
       icon: Icons.notifications_active_outlined,
       text: [
         for (final notice in _notices.take(4))
-          'â€¢ ${notice.title}: ${notice.body}',
+          '• ${notice.title}: ${notice.body}',
       ].join('\n'),
       action: TextButton(
         onPressed: _dismissNotices,
@@ -342,7 +342,7 @@ class _ReportCard extends StatelessWidget {
         (item.status == ReportStatus.active ||
             item.status == ReportStatus.expired);
     final subtitle = switch (item.status) {
-      ReportStatus.active => '${item.location} Â· berlaku $days hari lagi',
+      ReportStatus.active => '${item.location} · berlaku $days hari lagi',
       ReportStatus.inVerification => 'Ada klaim yang sedang diverifikasi',
       ReportStatus.expired => 'Tidak tampil ke publik',
       ReportStatus.resolved => item.closedReason ?? 'Barang telah dikembalikan',
@@ -531,8 +531,8 @@ class _DraftCard extends StatelessWidget {
                   ),
                 ),
                 Text(
-                  '${draft.isFound ? 'Ditemukan' : 'Hilang'} Â· belum '
-                  'terkirim Â· ${Item.formatDateTime(draft.savedAt)}',
+                  '${draft.isFound ? 'Ditemukan' : 'Hilang'} · belum '
+                  'terkirim · ${Item.formatDateTime(draft.savedAt)}',
                   style: const TextStyle(
                     fontSize: 12,
                     color: ReportColors.muted,

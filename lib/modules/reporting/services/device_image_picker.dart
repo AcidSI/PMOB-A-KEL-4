@@ -44,7 +44,7 @@ class DeviceImagePicker {
   /// Galeri: laporan Lost, atau cadangan laporan Found bila kamera tidak
   /// dapat dipakai. Foto selalu di-encode ulang sehingga metadata EXIF
   /// (termasuk lokasi GPS tempat foto diambil) terhapus, lalu dikompres
-  /// â‰¤ 2 MB (NFR-05).
+  /// ≤ 2 MB (NFR-05).
   Future<Uint8List?> pickFromGallery() async {
     try {
       final image = await ImagePicker().pickImage(
