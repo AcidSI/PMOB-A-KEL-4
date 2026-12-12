@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -108,6 +108,15 @@ class _AddReportScreenState extends State<AddReportScreen> {
   DateTime _eventEnd = _trimSeconds(DateTime.now());
 
   bool get _isEdit => widget.editItem != null;
+
+  /// Mode ringkas "Saya menemukan barang ini": laporan Ditemukan yang
+  /// dibuat dari detail laporan Hilang. Data barang sudah terisi, jadi
+  /// penemu cukup memotret, mengisi kapan & di mana, dan keberadaan barang.
+  bool get _isQuickFound =>
+      widget.isFound && widget.prefillFrom != null && !_isEdit;
+
+  /// Mode ringkas: true bila penemu membuka kembali field detail barang.
+  bool _quickShowDetails = false;
 
   /// FR-R09: field inti dikunci saat ada klaim yang sedang diverifikasi.
   bool get _coreLocked =>
@@ -250,6 +259,9 @@ class _AddReportScreenState extends State<AddReportScreen> {
   /// sengaja tidak disalin: pelapor mengisi keadaannya sendiri.
   void _fillFromCounterpart(Item source) {
     _nameController.text = source.nameItem;
+    // Deskripsi publik ikut disalin agar penemu tidak mengetik ulang dan
+    // pencocokan dengan laporan pasangan lebih akurat. Tetap bisa diubah.
+    _descriptionController.text = source.description;
     _colorController.text = source.color ?? '';
     _brandController.text = source.brand ?? '';
     _category = ReportCategories.byName(source.category) != null
@@ -761,6 +773,17 @@ class _AddReportScreenState extends State<AddReportScreen> {
     );
     if (timeError != null) return timeError;
     if (_category == null) return 'Pilih kategori barang.';
+    if (_isQuickFound && !_quickShowDetails) {
+      // Field nama & deskripsi tersembunyi di mode ringkas: bila isian
+      // salinan tidak lolos aturan, buka kembali agar bisa diperbaiki.
+      final hiddenError =
+          _validateName(_nameController.text) ??
+          _validateDescription(_descriptionController.text);
+      if (hiddenError != null) {
+        setState(() => _quickShowDetails = true);
+        return hiddenError;
+      }
+    }
     if (widget.isFound) {
       if (_keeping == null) return 'Pilih keberadaan barang saat ini.';
       if (_keeping == ItemKeeping.atSecurityPost &&
@@ -1119,7 +1142,20 @@ class _AddReportScreenState extends State<AddReportScreen> {
   @override
   Widget build(BuildContext context) {
     final locked = _coreLocked;
-    final sections = widget.isFound
+    final quickSource = _isQuickFound ? widget.prefillFrom : null;
+    final sections = quickSource != null
+        ? <Widget>[
+            _buildPhotoCard(),
+            if (_quickShowDetails)
+              _buildFoundDetailsCard(locked)
+            else ...[
+              _buildQuickSummaryCard(),
+              _buildQuickWhereCard(locked),
+            ],
+            _buildKeepingCard(),
+            _buildSecretCard(locked),
+          ]
+        : widget.isFound
         ? <Widget>[
             _buildPhotoCard(),
             _buildFoundDetailsCard(locked),
@@ -1144,6 +1180,8 @@ class _AddReportScreenState extends State<AddReportScreen> {
             ReportHeader(
               title: _isEdit
                   ? 'Ubah laporan'
+                  : _isQuickFound
+                  ? 'Saya menemukan barang ini'
                   : widget.isFound
                   ? 'Lapor barang ditemukan'
                   : 'Lapor barang hilang',
@@ -1177,10 +1215,15 @@ class _AddReportScreenState extends State<AddReportScreen> {
                         ReportBanner(
                           tone: ReportBannerTone.info,
                           icon: Icons.link,
-                          text:
-                              'Nama, kategori, warna, dan merek terisi dari '
-                              'laporan "${source.nameItem}". Periksa lalu '
-                              'lengkapi sisanya.',
+                          text: _isQuickFound
+                              ? 'Terhubung dengan laporan kehilangan '
+                                    '"${source.nameItem}". Cukup foto barang, '
+                                    'isi kapan & di mana ditemukan, dan di '
+                                    'mana barang sekarang. Pemilik diberi tahu '
+                                    'bila laporan cocok.'
+                              : 'Nama, kategori, warna, dan merek terisi dari '
+                                    'laporan "${source.nameItem}". Periksa lalu '
+                                    'lengkapi sisanya.',
                         ),
                         const SizedBox(height: 14),
                       ],
@@ -1214,6 +1257,8 @@ class _AddReportScreenState extends State<AddReportScreen> {
           buttonKey: const Key('submit-report'),
           label: _isEdit
               ? 'Simpan perubahan'
+              : _isQuickFound
+              ? 'Kirim temuan'
               : widget.isFound
               ? 'Publikasikan temuan'
               : 'Publikasikan laporan',
@@ -1252,6 +1297,54 @@ class _AddReportScreenState extends State<AddReportScreen> {
         _locationField(locked),
         _approximateCheckbox(locked),
       ],
+    );
+  }
+
+  // ------------------------------------------- Kartu: mode ringkas temuan
+
+  Widget _buildQuickSummaryCard() {
+    final category = _category2 == null
+        ? (_category ?? '-')
+        : '${_category ?? '-'} · $_category2';
+    final extras = [
+      if (_colorController.text.trim().isNotEmpty) _colorController.text.trim(),
+      if (_brandController.text.trim().isNotEmpty) _brandController.text.trim(),
+    ].join(' · ');
+    return ReportSectionCard(
+      title: 'Barang yang kamu temukan',
+      icon: Icons.inventory_2_outlined,
+      children: [
+        Text(
+          _nameController.text.trim(),
+          style: const TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            color: ReportColors.ink,
+          ),
+        ),
+        Text(
+          extras.isEmpty ? category : '$category · $extras',
+          style: const TextStyle(fontSize: 13, color: ReportColors.muted),
+        ),
+        Align(
+          alignment: Alignment.centerLeft,
+          child: TextButton.icon(
+            key: const Key('report-quick-edit-details'),
+            onPressed: _isSubmitting
+                ? null
+                : () => setState(() => _quickShowDetails = true),
+            icon: const Icon(Icons.edit_outlined, size: 18),
+            label: const Text('Barangnya sedikit berbeda? Ubah detail'),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildQuickWhereCard(bool locked) {
+    return ReportSectionCard(
+      title: 'Kapan & di mana kamu menemukannya?',
+      children: [_timeTiles(), _locationField(locked)],
     );
   }
 
