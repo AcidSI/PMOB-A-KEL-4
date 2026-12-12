@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:latlong2/latlong.dart';
 
+import 'package:find_it/core/widgets/app_snackbar.dart';
 import 'package:find_it/core/data/app_data.dart';
 import 'package:find_it/core/data/item_repository.dart';
 import 'package:find_it/modules/reporting/data/report_draft_store.dart';
@@ -380,13 +381,8 @@ class _AddReportScreenState extends State<AddReportScreen> {
     super.dispose();
   }
 
-  void _showSnack(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
-      );
-  }
+  void _showSnack(String message, {AppSnackType? type}) =>
+      AppSnack.show(context, message, type: type);
 
   // --------------------------------------------------------- Keluar form
 
@@ -1826,11 +1822,9 @@ class _AddReportScreenState extends State<AddReportScreen> {
   }
 
   Widget _timeRangeSwitch() {
-    return Container(
-      decoration: BoxDecoration(
-        color: ReportColors.background,
-        borderRadius: BorderRadius.circular(ReportRadius.field),
-      ),
+    return Material(
+      color: ReportColors.background,
+      borderRadius: BorderRadius.circular(ReportRadius.field),
       child: SwitchListTile(
         key: const Key('report-time-range'),
         value: _useTimeRange,

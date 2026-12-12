@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'package:find_it/core/widgets/app_snackbar.dart';
 import 'package:find_it/core/data/app_data.dart';
 import 'package:find_it/core/data/item_repository.dart';
 import 'package:find_it/modules/reporting/domain/report_rules.dart';
@@ -36,13 +37,8 @@ class ReportActions {
 
   String? get _userId => AppSession.userId;
 
-  void _snack(BuildContext context, String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
-      );
-  }
+  void _snack(BuildContext context, String message, {AppSnackType? type}) =>
+      AppSnack.show(context, message, type: type);
 
   ReportActionResult? _run(
     BuildContext context,
@@ -307,29 +303,25 @@ class ReportActions {
     // layar Detail sudah ditutup. Daftar yang terbuka memuat ulang lewat
     // [ItemRepository.changes].
     const undoWindow = Duration(seconds: 6);
-    final messenger = ScaffoldMessenger.of(context)..hideCurrentSnackBar();
-    final snackBar = messenger.showSnackBar(
-        SnackBar(
-          content: const Text('Laporan dihapus.'),
-          behavior: SnackBarBehavior.floating,
-          duration: undoWindow,
-          action: SnackBarAction(
-            label: 'Urungkan',
-            onPressed: () {
-              try {
-                _repository.restore(
-                  item.id,
-                  userId: _userId,
-                  previousStatus: previousStatus,
-                );
-                AppData.matchingService.refreshMatches();
-              } on StateError {
-                // Laporan sudah berubah di tempat lain; abaikan.
-              }
-            },
-          ),
-        ),
-      );
+    final snackBar = AppSnack.show(
+      context,
+      'Laporan dihapus.',
+      type: AppSnackType.success,
+      duration: undoWindow,
+      actionLabel: 'Urungkan',
+      onAction: () {
+        try {
+          _repository.restore(
+            item.id,
+            userId: _userId,
+            previousStatus: previousStatus,
+          );
+          AppData.matchingService.refreshMatches();
+        } on StateError {
+          // Laporan sudah berubah di tempat lain; abaikan.
+        }
+      },
+    );
     // Flutter terbaru tidak menutup sendiri snackbar yang punya tombol aksi,
     // jadi ditutup manual setelah [undoWindow] — hanya bila masih tampil,
     // agar tidak menutup snackbar lain yang muncul sesudahnya.

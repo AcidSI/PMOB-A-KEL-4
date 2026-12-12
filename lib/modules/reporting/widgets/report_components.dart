@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 
 import 'package:find_it/modules/reporting/widgets/report_theme.dart';
 
@@ -184,13 +184,20 @@ class ReportSectionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final titleColor = dark ? Colors.white : ReportColors.ink;
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: dark ? ReportColors.greenDeep : ReportColors.surface,
+    // Material (bukan Container berwarna) agar ListTile/SwitchListTile di
+    // dalam kartu punya permukaan Material sendiri; Container berwarna di
+    // antaranya memicu galat "ListTile background" di mode debug.
+    return Material(
+      color: dark ? ReportColors.greenDeep : ReportColors.surface,
+      shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(ReportRadius.card),
-        border: dark ? null : Border.all(color: ReportColors.line),
+        side: dark
+            ? BorderSide.none
+            : const BorderSide(color: ReportColors.line),
       ),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+      padding: const EdgeInsets.all(16),
       child: Theme(
         // Teks input di kartu gelap tetap terbaca.
         data: dark
@@ -261,6 +268,7 @@ class ReportSectionCard extends StatelessWidget {
             ..._spaced(children),
           ],
         ),
+      ),
       ),
     );
   }

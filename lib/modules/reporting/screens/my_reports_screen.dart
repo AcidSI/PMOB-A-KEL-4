@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'package:find_it/core/widgets/app_snackbar.dart';
 import 'package:find_it/core/data/app_data.dart';
 import 'package:find_it/core/data/item_repository.dart';
 import 'package:find_it/modules/reporting/data/report_draft_store.dart';
@@ -128,13 +129,8 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
     arguments: AppData.matchingService,
   );
 
-  void _snack(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
-      );
-  }
+  void _snack(String message, {AppSnackType? type}) =>
+      AppSnack.show(context, message, type: type);
 
   void _afterAction(ReportActionResult? result) {
     if (result != null && mounted) _reload();
