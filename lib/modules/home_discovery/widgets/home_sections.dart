@@ -1,7 +1,8 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 
 import 'package:find_it/modules/reporting/domain/report_rules.dart';
 import 'package:find_it/core/models/item.dart';
+import 'package:find_it/modules/home_discovery/domain/home_feed.dart';
 import 'package:find_it/modules/reporting/widgets/report_components.dart';
 import 'package:find_it/modules/reporting/widgets/report_theme.dart';
 
@@ -180,7 +181,11 @@ class _MiniReportCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final verifying = item.status == ReportStatus.inVerification;
-    final (tag, tagFg, tagBg) = expiring
+    final expired = item.status == ReportStatus.expired;
+    final needsAction = expiring || expired;
+    final (tag, tagFg, tagBg) = expired
+        ? ('Kedaluwarsa', Colors.white, ReportColors.neutral)
+        : expiring
         ? ('Segera berakhir', ReportColors.warn, ReportColors.warnTint)
         : verifying
         ? ('Diverifikasi', ReportColors.warn, ReportColors.warnTint)
@@ -189,7 +194,9 @@ class _MiniReportCard extends StatelessWidget {
             ReportColors.typeColor(item.isFound),
             ReportColors.typeTint(item.isFound),
           );
-    final caption = expiring
+    final caption = expired
+        ? 'Tidak tampil publik · perpanjang'
+        : expiring
         ? '$days hari lagi · perpanjang'
         : verifying
         ? 'Ada klaim masuk'
@@ -197,11 +204,11 @@ class _MiniReportCard extends StatelessWidget {
         ? 'Berlaku $days hari lagi'
         : item.location;
     return Material(
-      color: expiring ? ReportColors.warnSurface : ReportColors.surface,
+      color: needsAction ? ReportColors.warnSurface : ReportColors.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
         side: BorderSide(
-          color: expiring ? ReportColors.warnBorder : ReportColors.line,
+          color: needsAction ? ReportColors.warnBorder : ReportColors.line,
         ),
       ),
       child: InkWell(
@@ -233,7 +240,7 @@ class _MiniReportCard extends StatelessWidget {
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
                   fontSize: 12,
-                  color: expiring
+                  color: needsAction
                       ? const Color(0xFF6E4B10)
                       : ReportColors.muted,
                 ),
@@ -298,9 +305,9 @@ class HomeTypeSegment extends StatelessWidget {
     required this.onChanged,
   });
 
-  final List<String> options;
-  final String selected;
-  final ValueChanged<String> onChanged;
+  final List<ReportTypeFilter> options;
+  final ReportTypeFilter selected;
+  final ValueChanged<ReportTypeFilter> onChanged;
 
   @override
   Widget build(BuildContext context) {
@@ -321,7 +328,7 @@ class HomeTypeSegment extends StatelessWidget {
                   color: option == selected ? Colors.white : Colors.transparent,
                   borderRadius: BorderRadius.circular(9),
                   child: InkWell(
-                    key: Key('home-type-$option'),
+                    key: Key('home-type-${option.label}'),
                     borderRadius: BorderRadius.circular(9),
                     onTap: () => onChanged(option),
                     child: Container(
@@ -329,7 +336,7 @@ class HomeTypeSegment extends StatelessWidget {
                       alignment: Alignment.center,
                       padding: const EdgeInsets.symmetric(horizontal: 6),
                       child: Text(
-                        option,
+                        option.label,
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: option == selected
@@ -372,7 +379,18 @@ class HomeReportCard extends StatelessWidget {
     final keeping = item.keeping == ItemKeeping.atSecurityPost
         ? ' · dititipkan'
         : '';
-    return Material(
+    final semanticLabel = [
+      item.isFound ? 'Barang ditemukan' : 'Barang hilang',
+      item.nameItem,
+      'di $location',
+      if (timeLabel.isNotEmpty) timeLabel,
+      if (item.status != ReportStatus.active) item.statusLabel,
+    ].join(', ');
+    return Semantics(
+      button: true,
+      label: semanticLabel,
+      excludeSemantics: true,
+      child: Material(
       color: ReportColors.surface,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),
@@ -451,6 +469,7 @@ class HomeReportCard extends StatelessWidget {
           ),
         ),
       ),
+      ),
     );
   }
 
@@ -485,22 +504,173 @@ class _Thumbnail extends StatelessWidget {
     const size = 76.0;
     final image = item.imageData;
     final asset = item.assetPath;
-    if (image != null || asset != null) {
-      return ClipRRect(
-        borderRadius: BorderRadius.circular(14),
-        child: SizedBox(
-          width: size,
-          height: size,
-          child: image != null
-              ? Image.memory(image, fit: BoxFit.cover)
-              : Image.asset(asset!, fit: BoxFit.cover),
-        ),
-      );
-    }
-    return ReportArtwork(
+    final artwork = ReportArtwork(
       isFound: item.isFound,
       category: item.category,
       size: size,
+    );
+    if (image == null && asset == null) return artwork;
+    // Decode seukuran thumbnail (bukan foto penuh 1280 px) agar daftar
+    // panjang tetap ringan di memori.
+    final cacheSize = (size * MediaQuery.devicePixelRatioOf(context)).round();
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(14),
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: image != null
+            ? Image.memory(
+                image,
+                fit: BoxFit.cover,
+                cacheWidth: cacheSize,
+                gaplessPlayback: true,
+                errorBuilder: (_, _, _) => artwork,
+              )
+            : Image.asset(
+                asset!,
+                fit: BoxFit.cover,
+                cacheWidth: cacheSize,
+                errorBuilder: (_, _, _) => artwork,
+              ),
+      ),
+    );
+  }
+}
+
+/// Ringkasan hasil saat ada pencarian/filter: "5 laporan · untuk "dompet"".
+class HomeResultsSummary extends StatelessWidget {
+  const HomeResultsSummary({
+    super.key,
+    required this.count,
+    required this.query,
+    required this.sortedByRelevance,
+    required this.onClear,
+  });
+
+  final int count;
+  final String query;
+  final bool sortedByRelevance;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    final text = query.trim();
+    return Row(
+      children: [
+        Expanded(
+          child: Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: '$count laporan',
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+                if (text.isNotEmpty) TextSpan(text: ' untuk "$text"'),
+                if (sortedByRelevance && count > 1)
+                  const TextSpan(text: ' · paling cocok dulu'),
+              ],
+            ),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 12, color: ReportColors.body),
+          ),
+        ),
+        TextButton(
+          key: const Key('home-results-clear'),
+          onPressed: onClear,
+          style: TextButton.styleFrom(
+            foregroundColor: ReportColors.green,
+            visualDensity: VisualDensity.compact,
+            textStyle: const TextStyle(fontWeight: FontWeight.w700),
+          ),
+          child: const Text('Reset'),
+        ),
+      ],
+    );
+  }
+}
+
+/// Keadaan kosong daftar laporan, dengan pesan sesuai penyebabnya.
+class HomeEmptyState extends StatelessWidget {
+  const HomeEmptyState({
+    super.key,
+    required this.filtered,
+    required this.onClear,
+    required this.onCreateLost,
+    required this.onCreateFound,
+  });
+
+  /// True = kosong karena pencarian/filter; false = memang belum ada
+  /// laporan sama sekali.
+  final bool filtered;
+  final VoidCallback onClear;
+  final VoidCallback onCreateLost;
+  final VoidCallback onCreateFound;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(28, 24, 28, 8),
+      child: Column(
+        children: [
+          Icon(
+            filtered ? Icons.search_off_rounded : Icons.inventory_2_outlined,
+            size: 52,
+            color: ReportColors.muted,
+          ),
+          const SizedBox(height: 12),
+          Text(
+            filtered ? 'Tidak ada laporan yang cocok' : 'Belum ada laporan',
+            style: const TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: ReportColors.ink,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            filtered
+                ? 'Coba kata lain, kurangi filter, atau laporkan barangmu agar '
+                      'kamu diberi tahu saat ada yang cocok.'
+                : 'Jadilah yang pertama melapor. Barang hilang atau temuan '
+                      'di kampus bisa dilaporkan dalam satu menit.',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 13,
+              height: 1.5,
+              color: ReportColors.body,
+            ),
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (filtered)
+                OutlinedButton.icon(
+                  key: const Key('home-clear-search'),
+                  onPressed: onClear,
+                  icon: const Icon(Icons.filter_alt_off_outlined, size: 18),
+                  label: const Text('Hapus pencarian & filter'),
+                ),
+              FilledButton.tonalIcon(
+                key: const Key('home-empty-create-lost'),
+                onPressed: onCreateLost,
+                icon: const Icon(Icons.search_rounded, size: 18),
+                label: const Text('Lapor kehilangan'),
+              ),
+              if (!filtered)
+                FilledButton.tonalIcon(
+                  key: const Key('home-empty-create-found'),
+                  onPressed: onCreateFound,
+                  icon: const Icon(Icons.volunteer_activism_outlined, size: 18),
+                  label: const Text('Lapor temuan'),
+                ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }

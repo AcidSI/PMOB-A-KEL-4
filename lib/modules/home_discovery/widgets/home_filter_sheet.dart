@@ -1,68 +1,13 @@
 import 'package:flutter/material.dart';
 
-import 'package:find_it/core/models/item.dart';
+import 'package:find_it/modules/home_discovery/domain/home_feed.dart';
 import 'package:find_it/modules/location_discovery/utils/campus_locations.dart';
-import 'package:find_it/modules/reporting/domain/report_rules.dart';
 import 'package:find_it/modules/reporting/widgets/report_theme.dart';
 
-/// Filter tambahan Beranda (selain jenis dan kategori yang tampil di
-/// halaman): lokasi kampus dan waktu kejadian.
-class HomeFilters {
-  /// Nama landmark dari [CampusLocations.landmarks]. Null = semua lokasi.
-  final String? landmark;
-
-  /// Laporan dengan waktu kejadian dalam N hari terakhir. Null = kapan saja.
-  final int? withinDays;
-
-  const HomeFilters({this.landmark, this.withinDays});
-
-  /// Radius di sekitar landmark yang masih dianggap "di lokasi itu".
-  static const double landmarkRadiusMeters = 300;
-
-  static const Map<int, String> dayOptions = {
-    1: '24 jam terakhir',
-    7: '7 hari terakhir',
-    30: '30 hari terakhir',
-  };
-
-  int get activeCount =>
-      (landmark != null ? 1 : 0) + (withinDays != null ? 1 : 0);
-
-  String? get dayLabel => withinDays == null ? null : dayOptions[withinDays];
-
-  bool matches(Item item, DateTime now) {
-    final place = landmark;
-    if (place != null && !_isNear(item, place)) return false;
-    final days = withinDays;
-    if (days != null) {
-      final time = item.eventDate ?? item.createdAt;
-      if (time == null || now.difference(time) > Duration(days: days)) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  /// Dekat landmark berdasarkan titik peta, atau namanya disebut di lokasi.
-  static bool _isNear(Item item, String place) {
-    if (item.location.toLowerCase().contains(place.toLowerCase())) return true;
-    final point = CampusLocations.landmarks[place];
-    final lat = item.latitude;
-    final lng = item.longitude;
-    if (point == null || lat == null || lng == null) return false;
-    return ReportRules.haversineMeters(
-          lat,
-          lng,
-          point.latitude,
-          point.longitude,
-        ) <=
-        landmarkRadiusMeters;
-  }
-
-  HomeFilters withoutLandmark() => HomeFilters(withinDays: withinDays);
-
-  HomeFilters withoutDays() => HomeFilters(landmark: landmark);
-}
+// HomeFilters kini ada di domain/home_feed.dart; diekspor ulang agar impor
+// lama tetap berfungsi.
+export 'package:find_it/modules/home_discovery/domain/home_feed.dart'
+    show HomeFilters;
 
 /// Panel bawah untuk mengatur [HomeFilters]. Mengembalikan filter baru, atau
 /// null bila ditutup tanpa menerapkan.
@@ -70,9 +15,11 @@ Future<HomeFilters?> showHomeFilterSheet(
   BuildContext context,
   HomeFilters current,
 ) {
-  final landmarks = CampusLocations.landmarkNames..sort();
+  // Salinan, agar daftar landmark asli tidak ikut terurut/berubah.
+  final landmarks = [...CampusLocations.landmarkNames]..sort();
   var landmark = current.landmark;
   var withinDays = current.withinDays;
+  var showResolved = current.showResolved;
 
   return showModalBottomSheet<HomeFilters>(
     context: context,
@@ -88,7 +35,8 @@ Future<HomeFilters?> showHomeFilterSheet(
             20,
             20 + MediaQuery.viewInsetsOf(context).bottom,
           ),
-          child: Column(
+          child: SingleChildScrollView(
+           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -163,7 +111,23 @@ Future<HomeFilters?> showHomeFilterSheet(
                     ),
                 ],
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 12),
+              SwitchListTile(
+                key: const Key('home-filter-resolved'),
+                contentPadding: EdgeInsets.zero,
+                value: showResolved,
+                onChanged: (value) =>
+                    setSheetState(() => showResolved = value),
+                title: const Text(
+                  'Tampilkan laporan yang sudah selesai',
+                  style: TextStyle(fontWeight: FontWeight.w600),
+                ),
+                subtitle: const Text(
+                  'Barang yang sudah kembali ke pemiliknya.',
+                  style: TextStyle(fontSize: 12),
+                ),
+              ),
+              const SizedBox(height: 16),
               Row(
                 children: [
                   Expanded(
@@ -180,7 +144,11 @@ Future<HomeFilters?> showHomeFilterSheet(
                       key: const Key('home-filter-apply'),
                       onPressed: () => Navigator.pop(
                         sheetContext,
-                        HomeFilters(landmark: landmark, withinDays: withinDays),
+                        HomeFilters(
+                          landmark: landmark,
+                          withinDays: withinDays,
+                          showResolved: showResolved,
+                        ),
                       ),
                       child: const Text('Terapkan'),
                     ),
@@ -188,6 +156,7 @@ Future<HomeFilters?> showHomeFilterSheet(
                 ],
               ),
             ],
+           ),
           ),
         ),
       ),

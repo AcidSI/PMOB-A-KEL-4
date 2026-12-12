@@ -11,8 +11,48 @@ import 'package:find_it/core/models/item.dart';
 ///   cocok dengan "cokelat".
 /// - Skor lebih tinggi bila kata cocok di kolom penting (nama > warna/merek >
 ///   kategori/lokasi > deskripsi), dan bila cocok persis.
+/// - Sinonim umum di kampus ikut dicari ("hp" menemukan "ponsel",
+///   "casan" menemukan "charger"), dengan skor sedikit lebih rendah.
 class ReportSearch {
   ReportSearch._();
+
+  /// Kelompok kata (satu kata, huruf kecil) yang dianggap sama. Tambahkan
+  /// kelompok baru di sini.
+  static const List<Set<String>> synonymGroups = [
+    {'hp', 'handphone', 'ponsel', 'hape', 'smartphone', 'telepon', 'iphone'},
+    {'laptop', 'notebook', 'macbook', 'chromebook'},
+    {'charger', 'casan', 'cas', 'adaptor', 'adapter'},
+    {'earphone', 'headset', 'earbuds', 'tws', 'airpods', 'headphone'},
+    {'dompet', 'wallet'},
+    {'kunci', 'key'},
+    {'botol', 'tumbler', 'termos'},
+    {'tas', 'ransel', 'backpack', 'totebag', 'sling'},
+    {'jaket', 'hoodie', 'sweater', 'switer'},
+    {'jam', 'arloji', 'smartwatch'},
+    {'kacamata', 'glasses'},
+    {'flashdisk', 'fd', 'usb'},
+    {'ktp', 'identitas', 'sim'},
+    {'payung', 'umbrella'},
+    {'buku', 'catatan', 'notes'},
+    {'motor', 'stnk', 'helm'},
+  ];
+
+  /// Peta kata → kata lain sekelompok (dibangun sekali).
+  static final Map<String, Set<String>> _synonyms = () {
+    final map = <String, Set<String>>{};
+    for (final group in synonymGroups) {
+      for (final word in group) {
+        (map[word] ??= <String>{}).addAll(group.where((w) => w != word));
+      }
+    }
+    return map;
+  }();
+
+  /// Kata lain yang dianggap sama dengan [word] (tanpa [word] sendiri).
+  static Set<String> synonymsOf(String word) => _synonyms[word] ?? const {};
+
+  /// Bobot kecocokan lewat sinonim dibanding kata aslinya.
+  static const double _synonymFactor = 0.85;
 
   /// Kata kunci yang dipakai untuk mencari (huruf kecil, tanpa tanda baca,
   /// minimal 2 huruf).
@@ -33,12 +73,25 @@ class ReportSearch {
       (item.location, 1.5),
       (item.description, 1),
     ];
+    // Token tiap kolom dihitung sekali per laporan.
+    final tokenized = [
+      for (final (text, weight) in fields)
+        if (text != null && text.trim().isNotEmpty) (_tokens(text), weight),
+    ];
     var total = 0.0;
     for (final word in words) {
       var best = 0.0;
-      for (final (text, weight) in fields) {
-        if (text == null || text.trim().isEmpty) continue;
-        final value = _wordMatch(word, _tokens(text)) * weight;
+      for (final (tokens, weight) in tokenized) {
+        var value = _wordMatch(word, tokens);
+        if (value < 1) {
+          // Sinonim harus sama persis dengan satu kata di kolom (tanpa
+          // awalan/salah ketik) agar "cas" tidak cocok dengan "casual".
+          if (synonymsOf(word).any(tokens.contains) &&
+              _synonymFactor > value) {
+            value = _synonymFactor;
+          }
+        }
+        value *= weight;
         if (value > best) best = value;
       }
       if (best == 0) return null;

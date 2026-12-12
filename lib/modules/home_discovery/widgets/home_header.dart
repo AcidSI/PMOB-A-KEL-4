@@ -1,4 +1,9 @@
-﻿import 'package:flutter/material.dart';
+import 'dart:typed_data';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'package:find_it/modules/auth_profile/widgets/user_avatar.dart';
 
 import 'package:find_it/modules/reporting/widgets/report_theme.dart';
 
@@ -18,7 +23,15 @@ class HomeHeader extends StatelessWidget {
     required this.onFilterTap,
     this.activeFilterCount = 0,
     this.campusLabel = 'Kampus Limau Manis',
+    this.avatar,
+    this.onAvatarTap,
   });
+
+  /// Foto profil; null = inisial.
+  final Uint8List? avatar;
+
+  /// Membuka halaman Profil.
+  final VoidCallback? onAvatarTap;
 
   final String greeting;
   final String displayName;
@@ -45,7 +58,14 @@ class HomeHeader extends StatelessWidget {
         children: [
           Row(
             children: [
-              _Avatar(initials: initials),
+              Semantics(
+                button: onAvatarTap != null,
+                label: 'Profil',
+                child: GestureDetector(
+                  onTap: onAvatarTap,
+                  child: UserAvatar(initials: initials, photo: avatar),
+                ),
+              ),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -100,34 +120,6 @@ class HomeHeader extends StatelessWidget {
             activeFilterCount: activeFilterCount,
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _Avatar extends StatelessWidget {
-  const _Avatar({required this.initials});
-  final String initials;
-
-  @override
-  Widget build(BuildContext context) {
-    return ExcludeSemantics(
-      child: Container(
-        width: 44,
-        height: 44,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: ReportColors.lime,
-          borderRadius: BorderRadius.circular(14),
-        ),
-        child: Text(
-          initials,
-          style: const TextStyle(
-            fontSize: 16,
-            fontWeight: FontWeight.w800,
-            color: Color(0xFF0A3D24),
-          ),
-        ),
       ),
     );
   }
@@ -195,6 +187,10 @@ class _SearchField extends StatelessWidget {
                 controller: controller,
                 onChanged: onChanged,
                 textInputAction: TextInputAction.search,
+                // Enter / tombol cari & ketuk di luar: tutup keyboard.
+                onSubmitted: (_) => FocusScope.of(context).unfocus(),
+                onTapOutside: (_) => FocusScope.of(context).unfocus(),
+                inputFormatters: [LengthLimitingTextInputFormatter(60)],
                 decoration: const InputDecoration(
                   hintText: 'Cari dompet, kunci, botol…',
                   hintStyle: TextStyle(fontSize: 14, color: ReportColors.muted),
@@ -202,6 +198,23 @@ class _SearchField extends StatelessWidget {
                   isDense: true,
                 ),
               ),
+            ),
+            // Tombol hapus teks muncul hanya saat ada isian.
+            ValueListenableBuilder<TextEditingValue>(
+              valueListenable: controller,
+              builder: (context, value, _) => value.text.isEmpty
+                  ? const SizedBox.shrink()
+                  : IconButton(
+                      key: const Key('home-search-clear'),
+                      tooltip: 'Hapus pencarian',
+                      visualDensity: VisualDensity.compact,
+                      color: ReportColors.muted,
+                      icon: const Icon(Icons.close_rounded, size: 20),
+                      onPressed: () {
+                        controller.clear();
+                        onChanged('');
+                      },
+                    ),
             ),
             Padding(
               padding: const EdgeInsets.only(right: 6),

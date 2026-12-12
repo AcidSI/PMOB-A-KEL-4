@@ -4,21 +4,21 @@ import 'package:flutter/material.dart';
 
 import 'package:find_it/core/data/app_data.dart';
 import 'package:find_it/core/data/item_repository.dart';
-import 'package:find_it/modules/reporting/domain/report_rules.dart';
 import 'package:find_it/core/models/item.dart';
-import 'package:find_it/modules/matching_claim/models/match.dart';
-import 'package:find_it/modules/reporting/models/report_category.dart';
 import 'package:find_it/core/routes/app_routes.dart';
 import 'package:find_it/core/services/app_session.dart';
-import 'package:find_it/modules/matching_claim/services/matching_service.dart';
-import 'package:find_it/modules/home_discovery/utils/report_search.dart';
+import 'package:find_it/core/widgets/state_views.dart';
+import 'package:find_it/modules/home_discovery/domain/home_feed.dart';
 import 'package:find_it/modules/home_discovery/widgets/home_bottom_nav.dart';
 import 'package:find_it/modules/home_discovery/widgets/home_filter_sheet.dart';
 import 'package:find_it/modules/home_discovery/widgets/home_header.dart';
+import 'package:find_it/modules/home_discovery/widgets/home_notifications_sheet.dart';
 import 'package:find_it/modules/home_discovery/widgets/home_sections.dart';
+import 'package:find_it/modules/matching_claim/models/match.dart';
+import 'package:find_it/modules/matching_claim/services/matching_service.dart';
+import 'package:find_it/modules/reporting/models/report_category.dart';
 import 'package:find_it/modules/reporting/widgets/report_components.dart';
 import 'package:find_it/modules/reporting/widgets/report_theme.dart';
-import 'package:find_it/core/widgets/state_views.dart';
 
 enum ViewStatus { loading, success, error }
 
@@ -26,10 +26,11 @@ enum ViewStatus { loading, success, error }
 ///
 /// Susunan: header (sapaan, notifikasi, pencarian) → aksi cepat
 /// Hilang/Ditemukan → banner kecocokan (Modul 3) → Laporan saya →
-/// filter kategori & jenis → daftar laporan terbaru → navigasi bawah.
+/// kategori & jenis → daftar laporan terbaru → navigasi bawah.
 ///
-/// Widget tampilan ada di `lib/widgets/home/`; layar ini hanya berisi
-/// state, pengambilan data, dan navigasi.
+/// Layar ini hanya berisi state, pengambilan data, dan navigasi. Aturan
+/// daftar (apa yang tampil, urutan, pencarian) ada di [HomeFeed]; widget
+/// tampilan ada di `widgets/`.
 class HomeScreen extends StatefulWidget {
   final ItemRepository? repository;
   const HomeScreen({super.key, this.repository});
@@ -39,26 +40,39 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  static const _typeFilters = ['Semua', 'Hilang', 'Ditemukan'];
+  /// Jeda setelah berhenti mengetik sebelum daftar disaring ulang.
+  static const _searchDebounce = Duration(milliseconds: 250);
 
   late final ItemRepository _repository;
   late final MatchingService _matchingService;
   Timer? _matchingTimer;
+  Timer? _searchTimer;
   final _searchController = TextEditingController();
   final _reportsSectionKey = GlobalKey();
 
   ViewStatus _status = ViewStatus.loading;
   List<Item> _items = [];
   String _errorMessage = '';
-  String _typeFilter = 'Semua';
-  String? _categoryFilter;
+  bool _refreshing = false;
 
-  /// Filter lokasi & waktu dari panel filter di kotak pencarian.
+  /// Teks pencarian yang sudah "diterapkan" (setelah debounce).
+  String _appliedSearch = '';
+  ReportTypeFilter _type = ReportTypeFilter.all;
+  String? _category;
+
+  /// Filter lokasi, waktu, dan laporan selesai dari panel filter.
   HomeFilters _filters = const HomeFilters();
 
   final bool _simulateError = false;
 
   String? get _userId => AppSession.userId;
+
+  HomeFeedQuery get _query => HomeFeedQuery(
+    text: _appliedSearch,
+    type: _type,
+    category: _category,
+    filters: _filters,
+  );
 
   // ------------------------------------------------------------ Lifecycle
 
@@ -71,8 +85,10 @@ class _HomeScreenState extends State<HomeScreen> {
         : MatchingService(items: _repository.items);
     _matchingTimer = Timer.periodic(const Duration(minutes: 1), (_) {
       _matchingService.refreshMatches();
-      // Banner kecocokan & badge ikut diperbarui.
-      if (mounted) setState(() {});
+      // Banner & badge diperbarui hanya bila Beranda sedang terlihat.
+      if (mounted && (ModalRoute.of(context)?.isCurrent ?? true)) {
+        setState(() {});
+      }
     });
     _repository.changes.addListener(_onRepositoryChanged);
     _loadItems();
@@ -87,14 +103,22 @@ class _HomeScreenState extends State<HomeScreen> {
   void dispose() {
     _repository.changes.removeListener(_onRepositoryChanged);
     _matchingTimer?.cancel();
+    _searchTimer?.cancel();
     _searchController.dispose();
     super.dispose();
   }
 
   // ---------------------------------------------------------------- Data
 
-  Future<void> _loadItems() async {
-    setState(() => _status = ViewStatus.loading);
+  /// [silent] = tarik-untuk-muat-ulang: daftar lama tetap tampil, dan bila
+  /// gagal cukup snackbar (bukan halaman galat penuh).
+  Future<void> _loadItems({bool silent = false}) async {
+    if (silent && _status == ViewStatus.success) {
+      if (_refreshing) return;
+      _refreshing = true;
+    } else {
+      setState(() => _status = ViewStatus.loading);
+    }
     try {
       final items = await _repository.fetchItems(
         simulateError: _simulateError,
@@ -110,10 +134,17 @@ class _HomeScreenState extends State<HomeScreen> {
       _checkReportReminders();
     } catch (error) {
       if (!mounted) return;
-      setState(() {
-        _errorMessage = error.toString().replaceFirst('Exception: ', '');
-        _status = ViewStatus.error;
-      });
+      final message = error.toString().replaceFirst('Exception: ', '');
+      if (silent && _status == ViewStatus.success) {
+        _showSnack(message);
+      } else {
+        setState(() {
+          _errorMessage = message;
+          _status = ViewStatus.error;
+        });
+      }
+    } finally {
+      _refreshing = false;
     }
   }
 
@@ -121,41 +152,16 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() => _items = _repository.visibleItemsFor(_userId));
   }
 
-  /// Laporan setelah filter jenis, kategori, lokasi, waktu, dan kata kunci.
-  ///
-  /// Kata kunci dicari lewat [ReportSearch]: setiap kata harus cocok di
-  /// salah satu kolom laporan, salah ketik ringan masih ditemukan, dan
-  /// hasilnya diurutkan dari yang paling cocok. Tanpa kata kunci, urutan
-  /// tetap terbaru dulu.
-  List<Item> get _filteredItems {
-    final words = ReportSearch.words(_searchController.text);
-    final now = DateTime.now();
-    final results = <(Item, double, int)>[];
-    for (var index = 0; index < _items.length; index++) {
-      final item = _items[index];
-      final matchesType = switch (_typeFilter) {
-        'Hilang' => !item.isFound,
-        'Ditemukan' => item.isFound,
-        _ => true,
-      };
-      final matchesCategory =
-          _categoryFilter == null ||
-          item.category == _categoryFilter ||
-          item.category2 == _categoryFilter;
-      if (!matchesType || !matchesCategory || !_filters.matches(item, now)) {
-        continue;
-      }
-      final score = ReportSearch.score(item, words);
-      if (score != null) results.add((item, score, index));
+  void _onSearchChanged(String text) {
+    _searchTimer?.cancel();
+    if (text.trim().isEmpty) {
+      // Menghapus pencarian langsung terasa, tanpa jeda.
+      setState(() => _appliedSearch = '');
+      return;
     }
-    if (words.isNotEmpty) {
-      // Skor tertinggi dulu; bila sama, urutan asal (terbaru) dipertahankan.
-      results.sort((a, b) {
-        final byScore = b.$2.compareTo(a.$2);
-        return byScore != 0 ? byScore : a.$3.compareTo(b.$3);
-      });
-    }
-    return [for (final result in results) result.$1];
+    _searchTimer = Timer(_searchDebounce, () {
+      if (mounted) setState(() => _appliedSearch = text);
+    });
   }
 
   Future<void> _openFilters() async {
@@ -165,41 +171,16 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() => _filters = result);
   }
 
-  bool get _hasActiveSearch =>
-      _searchController.text.trim().isNotEmpty ||
-      _categoryFilter != null ||
-      _typeFilter != 'Semua' ||
-      _filters.activeCount > 0;
-
   void _clearSearchAndFilters() {
+    _searchTimer?.cancel();
+    FocusScope.of(context).unfocus();
     setState(() {
       _searchController.clear();
-      _categoryFilter = null;
-      _typeFilter = 'Semua';
+      _appliedSearch = '';
+      _category = null;
+      _type = ReportTypeFilter.all;
       _filters = const HomeFilters();
     });
-  }
-
-  /// Laporan milik pengguna untuk kartu ringkas: yang segera berakhir
-  /// atau sedang diverifikasi didahulukan.
-  List<Item> get _myHighlightedReports {
-    final now = DateTime.now();
-    int priority(Item item) {
-      if (ReportRules.needsExpiryReminder(item, now)) return 0;
-      if (item.status == ReportStatus.inVerification) return 1;
-      return 2;
-    }
-
-    final mine = _repository
-        .ownedBy(_userId)
-        .where(
-          (item) =>
-              item.status == ReportStatus.active ||
-              item.status == ReportStatus.inVerification,
-        )
-        .toList();
-    mine.sort((a, b) => priority(a).compareTo(priority(b)));
-    return mine;
   }
 
   /// Kecocokan baru untuk laporan Hilang milik pengguna (Modul 3).
@@ -216,15 +197,86 @@ class _HomeScreenState extends State<HomeScreen> {
     return (count: relevant.length, itemName: lost.nameItem);
   }
 
-  int get _unreadNotifications {
+  // -------------------------------------------------------- Notifikasi
+
+  /// Gabungan notifikasi Matching & Klaim dan pengingat laporan milik
+  /// pengguna, terbaru di atas.
+  List<HomeNotice> get _notices {
     final userId = _userId;
-    final matching = userId == null
-        ? 0
-        : _matchingService
-              .notificationsFor(userId)
-              .where((notification) => !notification.isRead)
-              .length;
-    return matching + AppData.reportNotifications.unread.length;
+    if (userId == null) return const [];
+    final notices = <HomeNotice>[
+      for (final n in _matchingService.notificationsFor(userId))
+        HomeNotice(
+          id: 'm:${n.id}',
+          source: HomeNoticeSource.matching,
+          title: n.title,
+          body: n.message,
+          createdAt: n.createdAt,
+          isRead: n.isRead,
+        ),
+      // Pengingat laporan disimpan global di perangkat; tampilkan hanya
+      // yang terkait laporan milik pengguna ini.
+      for (final n in AppData.reportNotifications.notices)
+        if (n.itemId == null ||
+            (_repository.findById(n.itemId!)?.isOwnedBy(userId) ?? false))
+          HomeNotice(
+            id: 'r:${n.id}',
+            source: HomeNoticeSource.report,
+            title: n.title,
+            body: n.body,
+            createdAt: n.createdAt,
+            isRead: n.read,
+            itemId: n.itemId,
+          ),
+    ];
+    notices.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return notices;
+  }
+
+  int get _unreadNotifications => _notices.where((n) => !n.isRead).length;
+
+  void _markNoticeRead(HomeNotice notice) {
+    final rawId = notice.id.substring(2);
+    switch (notice.source) {
+      case HomeNoticeSource.matching:
+        _matchingService.markNotificationRead(rawId);
+      case HomeNoticeSource.report:
+        for (final n in AppData.reportNotifications.notices) {
+          if (n.id == rawId) n.read = true;
+        }
+    }
+  }
+
+  Future<void> _openNotifications() async {
+    FocusScope.of(context).unfocus();
+    final notices = _notices;
+    final tapped = await showHomeNotificationsSheet(
+      context,
+      notices: notices,
+      onMarkAllRead: () {
+        for (final notice in notices) {
+          _markNoticeRead(notice);
+        }
+      },
+    );
+    if (!mounted) return;
+    setState(() {}); // badge
+    if (tapped == null) return;
+    _markNoticeRead(tapped);
+    setState(() {});
+    switch (tapped.source) {
+      case HomeNoticeSource.matching:
+        await _openMatching();
+      case HomeNoticeSource.report:
+        final item = tapped.itemId == null
+            ? null
+            : _repository.findById(tapped.itemId!);
+        if (item != null && item.status != ReportStatus.removed) {
+          await _openItem(item);
+        } else {
+          await _openMyReports();
+        }
+    }
   }
 
   // ------------------------------------------------------------ Navigasi
@@ -243,12 +295,15 @@ class _HomeScreenState extends State<HomeScreen> {
     );
     if (!mounted || item == null) return;
     // Form Modul 1 sudah menyimpan laporan ke repository & memicu matching.
+    // Filter direset agar laporan baru pasti terlihat di daftar.
+    _searchTimer?.cancel();
     setState(() {
       _items = _repository.visibleItemsFor(_userId);
-      _typeFilter = 'Semua';
-      _categoryFilter = null;
+      _type = ReportTypeFilter.all;
+      _category = null;
       _filters = const HomeFilters();
       _searchController.clear();
+      _appliedSearch = '';
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final sectionContext = _reportsSectionKey.currentContext;
@@ -260,15 +315,11 @@ class _HomeScreenState extends State<HomeScreen> {
         );
       }
     });
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Laporan berhasil dipublikasikan.'),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+    _showSnack('Laporan berhasil dipublikasikan.');
   }
 
   Future<void> _openItem(Item item) async {
+    FocusScope.of(context).unfocus();
     // Detail dapat mengubah, menutup, memperpanjang, atau menghapus (soft
     // delete) laporan lewat repository, jadi daftar dimuat ulang.
     await Navigator.pushNamed<String>(
@@ -293,12 +344,31 @@ class _HomeScreenState extends State<HomeScreen> {
     if (mounted) _reloadFromRepository();
   }
 
+  Future<void> _openMap() async {
+    await Navigator.pushNamed<void>(context, AppRoutes.mapDiscovery);
+    if (mounted) _reloadFromRepository();
+  }
+
+  Future<void> _openProfile() async {
+    await Navigator.pushNamed<void>(context, AppRoutes.profile);
+    // Nama, foto profil, atau laporan bisa berubah dari halaman Profil.
+    if (mounted) _reloadFromRepository();
+  }
+
   void _onTabSelected(HomeTab tab) {
     switch (tab) {
       case HomeTab.home:
-        break;
+        // Ketuk Beranda saat sudah di Beranda: kembali ke atas.
+        final controller = PrimaryScrollController.maybeOf(context);
+        if (controller != null && controller.hasClients) {
+          controller.animateTo(
+            0,
+            duration: const Duration(milliseconds: 300),
+            curve: Curves.easeOut,
+          );
+        }
       case HomeTab.map:
-        Navigator.pushNamed<void>(context, AppRoutes.mapDiscovery);
+        _openMap();
       case HomeTab.matching:
         _openMatching();
       case HomeTab.account:
@@ -327,36 +397,12 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Future<void> _openProfile() async {
-    await Navigator.pushNamed<void>(context, AppRoutes.profile);
-    // Nama tampilan atau laporan bisa berubah dari halaman Profil.
-    if (mounted) _reloadFromRepository();
-  }
-
-  // ---------------------------------------------------------------- Teks
-
-  String get _greeting {
-    final hour = DateTime.now().hour;
-    if (hour < 11) return 'Selamat pagi,';
-    if (hour < 15) return 'Selamat siang,';
-    if (hour < 18) return 'Selamat sore,';
-    return 'Selamat malam,';
-  }
-
-  /// Nama & inisial dari sesi (bisa diubah di halaman Profil).
-  String get _displayName => AppSession.displayName;
-  String get _initials => AppSession.initials;
-
-  static String _relativeTime(Item item) {
-    final time = item.createdAt ?? item.eventDate;
-    if (time == null) return '';
-    final diff = DateTime.now().difference(time);
-    if (diff.inMinutes < 1) return 'Baru saja';
-    if (diff.inMinutes < 60) return '${diff.inMinutes} menit lalu';
-    if (diff.inHours < 24) return '${diff.inHours} jam lalu';
-    if (diff.inDays == 1) return 'Kemarin';
-    if (diff.inDays < 7) return '${diff.inDays} hari lalu';
-    return Item.formatDateTime(time).split(' ').first;
+  void _showSnack(String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+      );
   }
 
   // --------------------------------------------------------------- Build
@@ -383,105 +429,144 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildContent() {
-    final items = _filteredItems;
+    final now = DateTime.now();
+    final query = _query;
+    final items = HomeFeed.build(_items, query, now);
     final match = _matchSummary;
-    final myReports = _myHighlightedReports;
+    final myReports = HomeFeed.myHighlights(
+      _repository.ownedBy(_userId),
+      now,
+    );
 
     return RefreshIndicator(
       color: ReportColors.green,
-      onRefresh: _loadItems,
+      onRefresh: () => _loadItems(silent: true),
       // Satu daftar gulir: header ikut bergulir bersama isi halaman.
-      child: ListView(
-        padding: const EdgeInsets.only(bottom: 24),
-        children: [
-          HomeHeader(
-            greeting: _greeting,
-            displayName: _displayName,
-            initials: _initials,
-            unreadCount: _unreadNotifications,
-            searchController: _searchController,
-            onSearchChanged: (_) => setState(() {}),
-            onNotificationsTap: _openMatching,
-            onFilterTap: _openFilters,
-            activeFilterCount: _filters.activeCount,
-          ),
-          // Kartu aksi cepat menumpang di lengkungan bawah header.
-          HomeHeaderOverlap(child: _buildQuickActions()),
-          const SizedBox(height: 20),
-          if (match != null) ...[
-            _padded(
-              HomeMatchBanner(
-                count: match.count,
-                itemName: match.itemName,
-                onTap: _openMatching,
-              ),
-            ),
-            const SizedBox(height: 20),
-          ],
-          if (myReports.isNotEmpty) ...[
-            _padded(
-              HomeSectionTitle(
-                title: 'Laporan saya',
-                actionLabel: 'Kelola',
-                onAction: _openMyReports,
-              ),
-            ),
-            const SizedBox(height: 6),
-            _padded(HomeMyReportsStrip(reports: myReports, onOpen: _openItem)),
-            const SizedBox(height: 20),
-          ],
-          KeyedSubtree(
-            key: _reportsSectionKey,
-            child: _padded(const HomeSectionTitle(title: 'Laporan terbaru')),
-          ),
-          const SizedBox(height: 10),
-          // Kategori selebar layar; padding ada di dalam daftar gulirnya.
-          HomeCategoryBar(
-            categories: [
-              for (final category in ReportCategories.all) category.name,
-            ],
-            selected: _categoryFilter,
-            onSelected: (value) => setState(() => _categoryFilter = value),
-          ),
-          const SizedBox(height: 10),
-          _padded(
-            HomeTypeSegment(
-              options: _typeFilters,
-              selected: _typeFilter,
-              onChanged: (value) => setState(() => _typeFilter = value),
-            ),
-          ),
-          if (_filters.activeCount > 0) ...[
-            const SizedBox(height: 10),
-            _padded(_buildActiveFilters()),
-          ],
-          const SizedBox(height: 14),
-          if (items.isEmpty) ...[
-            const SizedBox(
-              height: 180,
-              child: EmptyView(message: 'Tidak ada laporan yang cocok.'),
-            ),
-            if (_hasActiveSearch)
-              Center(
-                child: TextButton.icon(
-                  key: const Key('home-clear-search'),
-                  onPressed: _clearSearchAndFilters,
-                  icon: const Icon(Icons.filter_alt_off_outlined),
-                  label: const Text('Hapus pencarian & filter'),
+      // Kartu laporan dibangun malas (SliverList.builder) agar ringan
+      // walau laporannya ratusan.
+      child: CustomScrollView(
+        primary: true,
+        physics: const AlwaysScrollableScrollPhysics(),
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        slivers: [
+          SliverToBoxAdapter(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                HomeHeader(
+                  greeting: HomeFeed.greeting(now),
+                  displayName: AppSession.firstName,
+                  initials: AppSession.initials,
+                  avatar: AppSession.avatar,
+                  onAvatarTap: _openProfile,
+                  unreadCount: _unreadNotifications,
+                  searchController: _searchController,
+                  onSearchChanged: _onSearchChanged,
+                  onNotificationsTap: _openNotifications,
+                  onFilterTap: _openFilters,
+                  activeFilterCount: _filters.activeCount,
                 ),
+                // Kartu aksi cepat menumpang di lengkungan bawah header.
+                HomeHeaderOverlap(child: _buildQuickActions()),
+                const SizedBox(height: 20),
+                if (match != null) ...[
+                  _padded(
+                    HomeMatchBanner(
+                      count: match.count,
+                      itemName: match.itemName,
+                      onTap: _openMatching,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                ],
+                if (myReports.isNotEmpty) ...[
+                  _padded(
+                    HomeSectionTitle(
+                      title: myReports.length > 2
+                          ? 'Laporan saya · ${myReports.length}'
+                          : 'Laporan saya',
+                      actionLabel: 'Kelola',
+                      onAction: _openMyReports,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  _padded(
+                    HomeMyReportsStrip(reports: myReports, onOpen: _openItem),
+                  ),
+                  const SizedBox(height: 20),
+                ],
+                KeyedSubtree(
+                  key: _reportsSectionKey,
+                  child: _padded(
+                    const HomeSectionTitle(title: 'Laporan terbaru'),
+                  ),
+                ),
+                const SizedBox(height: 10),
+                // Kategori selebar layar; padding ada di dalam daftar gulirnya.
+                HomeCategoryBar(
+                  categories: [
+                    for (final category in ReportCategories.all) category.name,
+                  ],
+                  selected: _category,
+                  onSelected: (value) => setState(() => _category = value),
+                ),
+                const SizedBox(height: 10),
+                _padded(
+                  HomeTypeSegment(
+                    options: ReportTypeFilter.values,
+                    selected: _type,
+                    onChanged: (value) => setState(() => _type = value),
+                  ),
+                ),
+                if (_filters.activeCount > 0) ...[
+                  const SizedBox(height: 10),
+                  _padded(_buildActiveFilters()),
+                ],
+                if (query.isActive && items.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  _padded(
+                    HomeResultsSummary(
+                      count: items.length,
+                      query: _appliedSearch,
+                      sortedByRelevance: query.hasKeywords,
+                      onClear: _clearSearchAndFilters,
+                    ),
+                  ),
+                ] else
+                  const SizedBox(height: 14),
+              ],
+            ),
+          ),
+          if (items.isEmpty)
+            SliverToBoxAdapter(
+              child: HomeEmptyState(
+                filtered: query.isActive,
+                onClear: _clearSearchAndFilters,
+                onCreateLost: () => _createReport(false),
+                onCreateFound: () => _createReport(true),
               ),
-          ]
+            )
           else
-            for (final item in items) ...[
-              _padded(
-                HomeReportCard(
-                  item: item,
-                  timeLabel: _relativeTime(item),
-                  onTap: () => _openItem(item),
-                ),
+            SliverPadding(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              sliver: SliverList.separated(
+                itemCount: items.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 12),
+                itemBuilder: (context, index) {
+                  final item = items[index];
+                  return HomeReportCard(
+                    key: ValueKey(item.id),
+                    item: item,
+                    timeLabel: HomeFeed.relativeTime(
+                      item.createdAt ?? item.eventDate,
+                      now,
+                    ),
+                    onTap: () => _openItem(item),
+                  );
+                },
               ),
-              const SizedBox(height: 12),
-            ],
+            ),
+          const SliverToBoxAdapter(child: SizedBox(height: 24)),
         ],
       ),
     );
@@ -511,6 +596,15 @@ class _HomeScreenState extends State<HomeScreen> {
             label: Text(dayLabel),
             onPressed: _openFilters,
             onDeleted: () => setState(() => _filters = _filters.withoutDays()),
+          ),
+        if (_filters.showResolved)
+          InputChip(
+            key: const Key('home-active-resolved'),
+            avatar: const Icon(Icons.task_alt_rounded, size: 16),
+            label: const Text('Termasuk yang selesai'),
+            onPressed: _openFilters,
+            onDeleted: () =>
+                setState(() => _filters = _filters.withoutResolved()),
           ),
       ],
     );
