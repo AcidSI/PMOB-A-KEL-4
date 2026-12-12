@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import 'package:find_it/core/widgets/app_snackbar.dart';
 import 'package:find_it/core/data/app_data.dart';
 import 'package:find_it/core/data/item_repository.dart';
 import 'package:find_it/core/models/item.dart';
@@ -100,12 +101,7 @@ class _DetailScreenState extends State<DetailScreen> {
       _item = updated;
       _photoIndex = 0;
     });
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Laporan berhasil diperbarui.'),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+    AppSnack.success(context, 'Laporan berhasil diperbarui.');
   }
 
   void _openMap() => Navigator.pushNamed<void>(
@@ -380,13 +376,8 @@ class _DetailScreenState extends State<DetailScreen> {
     }
   }
 
-  void _showSnack(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
-      );
-  }
+  void _showSnack(String message, {AppSnackType? type}) =>
+      AppSnack.show(context, message, type: type);
 
   /// Aksi utama di bawah layar; null = tanpa bilah bawah.
   DetailCta? _primaryAction(Item item, bool isOwner) {
@@ -675,6 +666,8 @@ class _DetailScreenState extends State<DetailScreen> {
         DetailActionButton(
           key: const Key('extend-report'),
           icon: Icons.update,
+          // Ganti ke ReportRules.expiryDaysFor(isFound: item.isFound) setelah
+          // branch reporting digabung (masa berlaku 30/60 hari).
           label: 'Perpanjang ${ReportRules.expiryDays} hari',
           filled: true,
           onPressed: () => _apply(_actions.extend(context, item)),

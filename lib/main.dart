@@ -1,8 +1,9 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import 'package:find_it/core/routes/app_routes.dart';
+import 'package:find_it/core/widgets/app_snackbar.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -31,6 +32,9 @@ class FindItApp extends StatelessWidget {
           secondary: const Color(0xFF73C47A),
         ),
         scaffoldBackgroundColor: const Color(0xFFF1F5F9),
+        // Semua SnackBar (termasuk modul yang belum memakai AppSnack) tampil
+        // putih, berujung bulat, dan mengambang.
+        snackBarTheme: AppSnack.theme,
         textTheme: GoogleFonts.poppinsTextTheme(),
         filledButtonTheme: FilledButtonThemeData(
           style: FilledButton.styleFrom(

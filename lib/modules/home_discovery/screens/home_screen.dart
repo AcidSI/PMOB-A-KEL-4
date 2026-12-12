@@ -1,7 +1,8 @@
-﻿import 'dart:async';
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 
+import 'package:find_it/core/widgets/app_snackbar.dart';
 import 'package:find_it/core/data/app_data.dart';
 import 'package:find_it/core/data/item_repository.dart';
 import 'package:find_it/core/models/item.dart';
@@ -315,7 +316,7 @@ class _HomeScreenState extends State<HomeScreen> {
         );
       }
     });
-    _showSnack('Laporan berhasil dipublikasikan.');
+    _showSnack('Laporan berhasil dipublikasikan.', type: AppSnackType.success);
   }
 
   Future<void> _openItem(Item item) async {
@@ -384,26 +385,19 @@ class _HomeScreenState extends State<HomeScreen> {
       _userId,
     );
     if (fresh.isEmpty || !mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        behavior: SnackBarBehavior.floating,
-        content: Text(
-          fresh.length == 1
-              ? fresh.first.body
-              : '${fresh.length} laporan Anda perlu diperhatikan.',
-        ),
-        action: SnackBarAction(label: 'Lihat', onPressed: _openMyReports),
-      ),
+    AppSnack.show(
+      context,
+      fresh.length == 1
+          ? fresh.first.body
+          : '${fresh.length} laporan Anda perlu diperhatikan.',
+      type: AppSnackType.warning,
+      actionLabel: 'Lihat',
+      onAction: _openMyReports,
     );
   }
 
-  void _showSnack(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
-      );
-  }
+  void _showSnack(String message, {AppSnackType? type}) =>
+      AppSnack.show(context, message, type: type);
 
   // --------------------------------------------------------------- Build
 

@@ -1,6 +1,7 @@
-﻿import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import 'package:find_it/core/widgets/app_snackbar.dart';
 import 'package:find_it/core/data/app_data.dart';
 import 'package:find_it/core/routes/app_routes.dart';
 import 'package:find_it/core/services/app_session.dart';
@@ -70,13 +71,11 @@ class _LoginScreenState extends State<LoginScreen> {
       Navigator.pushReplacementNamed(context, AppRoutes.home);
       if (!account.emailVerified) {
         messenger.showSnackBar(
-          const SnackBar(
-            behavior: SnackBarBehavior.floating,
-            duration: Duration(seconds: 5),
-            content: Text(
-              'Email kampus belum terverifikasi. Verifikasi dari halaman '
-              'Profil agar bisa mengajukan klaim.',
-            ),
+          AppSnack.build(
+            context,
+            'Email kampus belum terverifikasi. Verifikasi dari halaman '
+            'Profil agar bisa mengajukan klaim.',
+            type: AppSnackType.warning,
           ),
         );
       }
@@ -125,18 +124,13 @@ class _LoginScreenState extends State<LoginScreen> {
         if (mounted) _passwordFocus.requestFocus();
       });
     }
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          behavior: SnackBarBehavior.floating,
-          duration: const Duration(seconds: 5),
-          content: Text(
-            'Akun dibuat. Tautan verifikasi dikirim ke $email. '
-            'Masukkan kata sandimu untuk masuk.',
-          ),
-        ),
-      );
+    AppSnack.show(
+      context,
+      'Akun dibuat. Tautan verifikasi dikirim ke $email. Masukkan kata '
+      'sandimu untuk masuk.',
+      type: AppSnackType.success,
+      duration: const Duration(seconds: 6),
+    );
   }
 
   void _forgotPassword() {

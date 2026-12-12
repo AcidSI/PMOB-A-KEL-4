@@ -1,5 +1,6 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 
+import 'package:find_it/core/widgets/app_snackbar.dart';
 import 'package:find_it/core/data/app_data.dart';
 import 'package:find_it/core/data/item_repository.dart';
 import 'package:find_it/modules/reporting/domain/report_rules.dart';
@@ -329,13 +330,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
     }
   }
 
-  void _showSnack(String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
-      );
-  }
+  void _showSnack(String message, {AppSnackType? type}) =>
+      AppSnack.show(context, message, type: type);
 
   // --------------------------------------------------------------- Build
 
