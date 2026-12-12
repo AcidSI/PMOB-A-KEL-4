@@ -311,7 +311,7 @@ class ItemRepository {
       status: ReportStatus.active,
       createdAt: now,
       updatedAt: now,
-      expiresAt: ReportRules.expiryFrom(now),
+      expiresAt: ReportRules.expiryFrom(now, isFound: item.isFound),
     );
     items.insert(0, stored);
     return stored;
@@ -432,7 +432,7 @@ class ItemRepository {
     final now = _clock();
     final extended = current.copyWith(
       status: ReportStatus.active,
-      expiresAt: ReportRules.expiryFrom(now),
+      expiresAt: ReportRules.expiryFrom(now, isFound: current.isFound),
       updatedAt: now,
     );
     items[index] = extended;
