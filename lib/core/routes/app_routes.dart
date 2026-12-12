@@ -1,6 +1,7 @@
 ﻿import 'package:flutter/material.dart';
 
 import 'package:find_it/core/models/item.dart';
+import 'package:find_it/core/services/app_session.dart';
 import 'package:find_it/modules/reporting/screens/add_report_screen.dart';
 import 'package:find_it/modules/location_discovery/screens/campus_location_picker_screen.dart';
 import 'package:find_it/modules/matching_claim/screens/chat_screen.dart';
@@ -35,7 +36,26 @@ class AppRoutes {
   static const String locationPicker = '/lokasi/pilih';
   static const String profile = '/profil';
 
+  /// Rute yang boleh dibuka tanpa masuk. Rute lain diarahkan ke Masuk.
+  static const Set<String> publicRoutes = {splash, onboarding, login, register};
+
+  static bool requiresAuth(String? name) => !publicRoutes.contains(name);
+
   static Route<dynamic>? onGenerateRoute(RouteSettings settings) {
+    // Penjaga sesi: rute yang butuh akun → halaman Masuk.
+    if (requiresAuth(settings.name) && !AppSession.isSignedIn) {
+      return MaterialPageRoute<void>(
+        builder: (_) => const LoginScreen(),
+        settings: const RouteSettings(name: login),
+      );
+    }
+    // Sudah masuk → halaman Masuk tidak perlu dibuka lagi.
+    if (settings.name == login && AppSession.isSignedIn) {
+      return MaterialPageRoute<void>(
+        builder: (_) => const HomeScreen(),
+        settings: const RouteSettings(name: home),
+      );
+    }
     switch (settings.name) {
       case splash:
         return MaterialPageRoute<void>(

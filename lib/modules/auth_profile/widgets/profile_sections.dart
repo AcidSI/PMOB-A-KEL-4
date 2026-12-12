@@ -1,5 +1,8 @@
-﻿import 'package:flutter/material.dart';
+﻿import 'dart:typed_data';
 
+import 'package:flutter/material.dart';
+
+import 'package:find_it/modules/auth_profile/widgets/user_avatar.dart';
 import 'package:find_it/modules/home_discovery/widgets/home_header.dart';
 import 'package:find_it/modules/reporting/widgets/report_theme.dart';
 
@@ -91,7 +94,21 @@ class ProfileIdentityCard extends StatelessWidget {
     required this.emailVerified,
     required this.stats,
     required this.onEdit,
+    this.campusLabel,
+    this.onVerify,
+    this.avatar,
+    this.onAvatarTap,
+    this.avatarBusy = false,
   });
+
+  /// Foto profil; null = inisial.
+  final Uint8List? avatar;
+
+  /// Membuka pilihan ganti/hapus foto.
+  final VoidCallback? onAvatarTap;
+
+  /// True selama foto sedang diolah/diunggah.
+  final bool avatarBusy;
 
   final String initials;
   final String name;
@@ -99,6 +116,12 @@ class ProfileIdentityCard extends StatelessWidget {
   final bool emailVerified;
   final List<ProfileStat> stats;
   final VoidCallback onEdit;
+
+  /// Mis. "Mahasiswa · NIM 2411522019".
+  final String? campusLabel;
+
+  /// Dibuka saat chip "Belum terverifikasi" diketuk.
+  final VoidCallback? onVerify;
 
   @override
   Widget build(BuildContext context) {
@@ -119,13 +142,20 @@ class ProfileIdentityCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              _Avatar(initials: initials),
+              _Avatar(
+                initials: initials,
+                photo: avatar,
+                busy: avatarBusy,
+                onTap: onAvatarTap,
+              ),
               const SizedBox(width: 14),
               Expanded(
                 child: _IdentityText(
                   name: name,
                   email: email,
+                  campusLabel: campusLabel,
                   emailVerified: emailVerified,
+                  onVerify: onVerify,
                 ),
               ),
               const SizedBox(width: 8),
@@ -148,25 +178,75 @@ class ProfileIdentityCard extends StatelessWidget {
 }
 
 class _Avatar extends StatelessWidget {
-  const _Avatar({required this.initials});
+  const _Avatar({
+    required this.initials,
+    required this.photo,
+    required this.busy,
+    required this.onTap,
+  });
+
   final String initials;
+  final Uint8List? photo;
+  final bool busy;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: 64,
-      height: 64,
-      alignment: Alignment.center,
-      decoration: BoxDecoration(
-        color: ReportColors.lime,
-        borderRadius: BorderRadius.circular(20),
-      ),
-      child: Text(
-        initials.isEmpty ? '?' : initials,
-        style: const TextStyle(
-          fontSize: 22,
-          fontWeight: FontWeight.w800,
-          color: Color(0xFF0A3D24),
+    return Semantics(
+      button: onTap != null,
+      label: photo == null ? 'Tambah foto profil' : 'Ganti foto profil',
+      child: GestureDetector(
+        key: const Key('profile-avatar'),
+        onTap: busy ? null : onTap,
+        child: SizedBox.square(
+          dimension: 70,
+          child: Stack(
+            children: [
+              UserAvatar(
+                initials: initials,
+                photo: photo,
+                size: 64,
+                radius: 20,
+                fontSize: 22,
+              ),
+              if (busy)
+                Container(
+                  width: 64,
+                  height: 64,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.35),
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  child: const SizedBox.square(
+                    dimension: 22,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.5,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              if (onTap != null)
+                Positioned(
+                  right: 0,
+                  bottom: 0,
+                  child: Container(
+                    width: 26,
+                    height: 26,
+                    decoration: BoxDecoration(
+                      color: ReportColors.green,
+                      shape: BoxShape.circle,
+                      border: Border.all(color: Colors.white, width: 2),
+                    ),
+                    child: const Icon(
+                      Icons.photo_camera_rounded,
+                      size: 13,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -177,12 +257,16 @@ class _IdentityText extends StatelessWidget {
   const _IdentityText({
     required this.name,
     required this.email,
+    required this.campusLabel,
     required this.emailVerified,
+    required this.onVerify,
   });
 
   final String name;
   final String? email;
+  final String? campusLabel;
   final bool emailVerified;
+  final VoidCallback? onVerify;
 
   @override
   Widget build(BuildContext context) {
@@ -201,21 +285,31 @@ class _IdentityText extends StatelessWidget {
         ),
         const SizedBox(height: 3),
         Text(
-          email ?? 'Masuk dengan NIP',
+          email ?? '-',
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
           style: const TextStyle(fontSize: 13, color: ReportColors.muted),
         ),
+        if (campusLabel != null) ...[
+          const SizedBox(height: 2),
+          Text(
+            campusLabel!,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: const TextStyle(fontSize: 12, color: ReportColors.muted),
+          ),
+        ],
         const SizedBox(height: 7),
-        _VerificationChip(verified: emailVerified),
+        _VerificationChip(verified: emailVerified, onTap: onVerify),
       ],
     );
   }
 }
 
 class _VerificationChip extends StatelessWidget {
-  const _VerificationChip({required this.verified});
+  const _VerificationChip({required this.verified, this.onTap});
   final bool verified;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -232,7 +326,7 @@ class _VerificationChip extends StatelessWidget {
             ReportColors.warn,
             ReportColors.warnTint,
           );
-    return Container(
+    final chip = Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
         color: bg,
@@ -243,15 +337,34 @@ class _VerificationChip extends StatelessWidget {
         children: [
           Icon(icon, size: 12, color: fg),
           const SizedBox(width: 4),
-          Text(
-            label,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w700,
-              color: fg,
+          Flexible(
+            child: Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: fg,
+              ),
             ),
           ),
+          if (!verified && onTap != null) ...[
+            const SizedBox(width: 2),
+            Icon(Icons.chevron_right_rounded, size: 14, color: fg),
+          ],
         ],
+      ),
+    );
+    if (verified || onTap == null) return chip;
+    return Semantics(
+      button: true,
+      label: 'Verifikasi email kampus',
+      child: InkWell(
+        key: const Key('profile-verify'),
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(999),
+        child: chip,
       ),
     );
   }

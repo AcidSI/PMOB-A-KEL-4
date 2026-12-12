@@ -1,17 +1,23 @@
 ﻿import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'package:find_it/core/routes/app_routes.dart';
-import 'package:find_it/core/utils/validators.dart';
+import 'package:find_it/core/data/app_data.dart';
 import 'package:find_it/core/widgets/brand/findit_brand.dart';
+import 'package:find_it/modules/auth_profile/data/auth_repository.dart';
+import 'package:find_it/modules/auth_profile/domain/auth_rules.dart';
+import 'package:find_it/modules/auth_profile/models/user_account.dart';
+import 'package:find_it/modules/auth_profile/widgets/auth_components.dart';
 
 /// Halaman pendaftaran akun Find!t.
 ///
-/// Gaya visual mengikuti Login (logo, palet hijau-kuning, dekorasi).
-/// Saat berhasil, halaman ditutup dengan mengembalikan email kampus
-/// agar Login bisa langsung mengisinya.
+/// Urutan field: email kampus dulu, karena domainnya menentukan peran
+/// (mahasiswa → NIM 10 digit, dosen/tendik → NIP 18 digit). Saat berhasil,
+/// halaman ditutup dengan mengembalikan email agar Masuk bisa mengisinya.
 class RegisterScreen extends StatefulWidget {
-  const RegisterScreen({super.key});
+  const RegisterScreen({super.key, this.repository});
+
+  /// Untuk pengujian; default [AppData.auth].
+  final AuthRepository? repository;
 
   @override
   State<RegisterScreen> createState() => _RegisterScreenState();
@@ -20,12 +26,15 @@ class RegisterScreen extends StatefulWidget {
 class _RegisterScreenState extends State<RegisterScreen> {
   final _formKey = GlobalKey<FormState>();
 
+  final _emailController = TextEditingController();
   final _nameController = TextEditingController();
   final _idController = TextEditingController();
-  final _emailController = TextEditingController();
   final _phoneController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
+
+  /// Kesalahan dari server per field (mis. email sudah terdaftar).
+  final Map<String, String> _serverErrors = {};
 
   bool _isLoading = false;
   bool _isObscurePassword = true;
@@ -33,37 +42,107 @@ class _RegisterScreenState extends State<RegisterScreen> {
   bool _agreedToPrivacy = false;
   bool _submittedOnce = false;
   String? _errorMessage;
+  AccountRole? _role;
+
+  AuthRepository get _repository => widget.repository ?? AppData.auth;
+
+  @override
+  void initState() {
+    super.initState();
+    _emailController.addListener(_onEmailChanged);
+    _passwordController.addListener(() => setState(() {}));
+  }
 
   @override
   void dispose() {
+    _emailController.dispose();
     _nameController.dispose();
     _idController.dispose();
-    _emailController.dispose();
     _phoneController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
     super.dispose();
   }
 
+  bool get _isDirty =>
+      [
+        _emailController,
+        _nameController,
+        _idController,
+        _phoneController,
+        _passwordController,
+      ].any((c) => c.text.trim().isNotEmpty);
+
+  /// Nama depan yang terakhir diisi otomatis dari email (agar tidak
+  /// menimpa nama yang diketik sendiri oleh pengguna).
+  String? _autoName;
+
+  void _onEmailChanged() {
+    final email = _emailController.text;
+    final role = AuthRules.roleOfEmail(email);
+    final student = AuthRules.parseStudentEmail(email);
+    setState(() {
+      final roleChanged = role != _role;
+      _role = role;
+      if (role == AccountRole.student) {
+        // Mahasiswa: NIM diambil dari email (NIM_namadepan@...).
+        final nim = student?.nim ?? '';
+        if (_idController.text != nim) _idController.text = nim;
+        // Isi nama depan bila kolom nama masih kosong / masih hasil otomatis.
+        final first = student == null
+            ? null
+            : AuthRules.capitalize(student.firstName);
+        final name = _nameController.text.trim();
+        if (first != null && (name.isEmpty || name == _autoName)) {
+          _nameController.text = first;
+          _autoName = first;
+        }
+      } else if (roleChanged) {
+        // Keluar dari mode mahasiswa: kosongkan NIM hasil otomatis.
+        _idController.clear();
+      }
+    });
+  }
+
+  bool get _idFromEmail => _role == AccountRole.student;
+
   // ------------------------------------------------------------ Aksi
 
   Future<void> _handleRegister() async {
+    if (_isLoading) return;
     FocusScope.of(context).unfocus();
-    setState(() => _submittedOnce = true);
+    setState(() {
+      _submittedOnce = true;
+      _serverErrors.clear();
+      _errorMessage = null;
+    });
 
     final formValid = _formKey.currentState!.validate();
     if (!formValid || !_agreedToPrivacy) return;
 
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
-    });
-
+    setState(() => _isLoading = true);
     try {
-      // Simulasi pendaftaran ke server.
-      await Future.delayed(const Duration(seconds: 2));
+      final account = await _repository.register(
+        RegistrationData(
+          fullName: _nameController.text,
+          campusId: _idController.text,
+          email: _emailController.text,
+          password: _passwordController.text,
+          whatsapp: _phoneController.text,
+        ),
+      );
       if (!mounted) return;
-      Navigator.pop(context, _emailController.text.trim());
+      Navigator.pop(context, account.email);
+    } on AuthException catch (e) {
+      if (!mounted) return;
+      setState(() {
+        if (e.field != null) {
+          _serverErrors[e.field!] = e.message;
+        } else {
+          _errorMessage = e.message;
+        }
+      });
+      _formKey.currentState!.validate();
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -75,45 +154,86 @@ class _RegisterScreenState extends State<RegisterScreen> {
     }
   }
 
-  void _onBackTapped() {
-    if (_isLoading) return;
-    Navigator.maybePop(context);
+  /// Konfirmasi sebelum meninggalkan form yang sudah diisi.
+  Future<bool> _confirmLeave() async {
+    if (!_isDirty) return true;
+    final leave = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Batalkan pendaftaran?'),
+        content: const Text('Data yang sudah kamu isi akan hilang.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Lanjut mengisi'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Batalkan'),
+          ),
+        ],
+      ),
+    );
+    return leave ?? false;
   }
 
-  void _onLoginTapped() {
+  Future<void> _leave() async {
     if (_isLoading) return;
-    Navigator.pushReplacementNamed(context, AppRoutes.login);
+    if (await _confirmLeave() && mounted) Navigator.pop(context);
   }
 
   // ------------------------------------------------------------ Validasi
 
-  static String? _validateNimNip(String? value) {
-    final text = value?.trim() ?? '';
-    if (text.isEmpty) return 'NIM / NIP wajib diisi';
-    if (!RegExp(r'^\d{8,20}$').hasMatch(text)) {
-      return 'NIM / NIP hanya berisi angka (8–20 digit)';
+  String? _withServer(String field, String? localError) =>
+      localError ?? _serverErrors[field];
+
+  String? _validateEmail(String? v) =>
+      _withServer('email', AuthRules.validateCampusEmail(v));
+
+  String? _validateName(String? v) => _withServer(
+    'name',
+    AuthRules.validateFullName(v, field: 'Nama lengkap'),
+  );
+
+  String? _validateCampusId(String? v) {
+    // Mahasiswa: NIM mengikuti email; kesalahan sudah tampil di field email.
+    if (_idFromEmail &&
+        AuthRules.parseStudentEmail(_emailController.text) == null) {
+      return null;
     }
-    return null;
+    return _withServer(
+      'campusId',
+      AuthRules.validateCampusId(
+        v,
+        role: _role,
+        email: _emailController.text,
+      ),
+    );
   }
 
-  static String? _validateCampusEmail(String? value) {
-    final text = value?.trim().toLowerCase() ?? '';
-    if (text.isEmpty) return 'Email kampus wajib diisi';
-    if (!RegExp(r'^[\w.+-]+@([\w-]+\.)*unand\.ac\.id$').hasMatch(text)) {
-      return 'Gunakan email kampus (@student.unand.ac.id / @unand.ac.id)';
-    }
-    return null;
-  }
+  String? _validatePassword(String? v) => _withServer(
+    'password',
+    AuthRules.validateNewPassword(
+      v,
+      email: _emailController.text,
+      campusId: _idController.text,
+    ),
+  );
 
   String? _validateConfirm(String? value) =>
-      Validators.confirmPassword(value, _passwordController.text);
+      AuthRules.validateConfirmPassword(value, _passwordController.text);
 
   // ------------------------------------------------------------ UI
 
   @override
   Widget build(BuildContext context) {
     return PopScope(
-      canPop: !_isLoading,
+      // Kembali selalu lewat _leave: konfirmasi bila form sudah diisi,
+      // dan dikunci selama proses daftar berjalan.
+      canPop: false,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && !_isLoading) _leave();
+      },
       child: Scaffold(
         backgroundColor: Colors.white,
         body: Stack(
@@ -131,44 +251,48 @@ class _RegisterScreenState extends State<RegisterScreen> {
             SafeArea(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(24, 12, 24, 24),
-                child: Form(
-                  key: _formKey,
-                  autovalidateMode: _submittedOnce
-                      ? AutovalidateMode.onUserInteraction
-                      : AutovalidateMode.disabled,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      _TopBar(onBack: _onBackTapped),
-                      const SizedBox(height: 28),
-                      const _Heading(),
-                      const SizedBox(height: 28),
-                      ..._buildFields(),
-                      const SizedBox(height: 4),
-                      _PrivacyConsent(
-                        value: _agreedToPrivacy,
-                        showError: _submittedOnce && !_agreedToPrivacy,
-                        onChanged: _isLoading
-                            ? null
-                            : (v) => setState(() => _agreedToPrivacy = v),
-                      ),
-                      if (_errorMessage != null) ...[
-                        const SizedBox(height: 16),
-                        _ErrorBanner(
-                          message: _errorMessage!,
-                          onRetry: _isLoading ? null : _handleRegister,
+                child: AutofillGroup(
+                  child: Form(
+                    key: _formKey,
+                    autovalidateMode: _submittedOnce
+                        ? AutovalidateMode.onUserInteraction
+                        : AutovalidateMode.disabled,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        _TopBar(onBack: _leave),
+                        const SizedBox(height: 28),
+                        const _Heading(),
+                        const SizedBox(height: 28),
+                        ..._buildFields(),
+                        const SizedBox(height: 4),
+                        _PrivacyConsent(
+                          value: _agreedToPrivacy,
+                          showError: _submittedOnce && !_agreedToPrivacy,
+                          onChanged: _isLoading
+                              ? null
+                              : (v) => setState(() => _agreedToPrivacy = v),
+                          onOpenPolicy: () => showPrivacyPolicySheet(context),
                         ),
+                        if (_errorMessage != null) ...[
+                          const SizedBox(height: 16),
+                          AuthErrorBanner(
+                            message: _errorMessage!,
+                            onRetry: _isLoading ? null : _handleRegister,
+                          ),
+                        ],
+                        const SizedBox(height: 24),
+                        BrandPrimaryButton(
+                          key: const Key('register-submit'),
+                          label: 'Daftar & kirim verifikasi',
+                          trailingIcon: Icons.arrow_forward_rounded,
+                          busy: _isLoading,
+                          onPressed: _handleRegister,
+                        ),
+                        const SizedBox(height: 12),
+                        _LoginPrompt(onLogin: _leave),
                       ],
-                      const SizedBox(height: 24),
-                      BrandPrimaryButton(
-                        label: 'Daftar & kirim verifikasi',
-                        trailingIcon: Icons.arrow_forward_rounded,
-                        busy: _isLoading,
-                        onPressed: _handleRegister,
-                      ),
-                      const SizedBox(height: 12),
-                      _LoginPrompt(onLogin: _onLoginTapped),
-                    ],
+                    ),
                   ),
                 ),
               ),
@@ -180,92 +304,156 @@ class _RegisterScreenState extends State<RegisterScreen> {
   }
 
   List<Widget> _buildFields() {
+    final role = _role;
+    final idLabel = switch (role) {
+      AccountRole.staff => 'NIP (opsional)',
+      AccountRole.student => 'NIM',
+      null => 'NIM / NIP',
+    };
+    final idMax = role == null
+        ? AuthRules.nipLength
+        : AuthRules.idLengthFor(role);
     return [
-      _LabeledField(
+      AuthLabeledField(
+        label: 'Email kampus',
+        helper: switch (role) {
+          null =>
+            'Mahasiswa: NIM_namadepan@${AuthRules.studentDomain}. '
+                'Tautan verifikasi dikirim ke email ini.',
+          AccountRole.student =>
+            'Mahasiswa. Nama depan di email tampil di Beranda.',
+          AccountRole.staff =>
+            'Dosen / Tendik. Tautan verifikasi dikirim ke email ini.',
+        },
+        child: TextFormField(
+          key: const Key('register-email'),
+          controller: _emailController,
+          enabled: !_isLoading,
+          keyboardType: TextInputType.emailAddress,
+          textInputAction: TextInputAction.next,
+          autocorrect: false,
+          enableSuggestions: false,
+          autofillHints: const [AutofillHints.email],
+          inputFormatters: [
+            FilteringTextInputFormatter.deny(RegExp(r'\s')),
+            LengthLimitingTextInputFormatter(AuthRules.maxEmailLength),
+          ],
+          onChanged: (_) => _serverErrors.remove('email'),
+          validator: _validateEmail,
+          decoration: brandInputDecoration(
+            hint: AuthRules.studentEmailExample,
+            icon: Icons.mail_outline_rounded,
+          ),
+        ),
+      ),
+      AuthLabeledField(
         label: 'Nama lengkap',
         child: TextFormField(
+          key: const Key('register-name'),
           controller: _nameController,
           enabled: !_isLoading,
           textCapitalization: TextCapitalization.words,
           textInputAction: TextInputAction.next,
           autofillHints: const [AutofillHints.name],
-          validator: Validators.registerName,
+          inputFormatters: [
+            LengthLimitingTextInputFormatter(AuthRules.maxNameLength),
+          ],
+          validator: _validateName,
+          onChanged: (_) => _autoName = null,
           decoration: brandInputDecoration(
             hint: 'Sesuai KTM / kartu pegawai',
             icon: Icons.person_outline_rounded,
           ),
         ),
       ),
-      _LabeledField(
-        label: 'NIM / NIP',
+      AuthLabeledField(
+        label: idLabel,
+        helper: switch (role) {
+          null =>
+            'NIM ${AuthRules.nimLength} digit (mahasiswa) atau NIP '
+                '${AuthRules.nipLength} digit (dosen/tendik).',
+          AccountRole.student =>
+            'Diisi otomatis dari email kampus, tidak dapat diubah.',
+          AccountRole.staff =>
+            'Isi bila punya NIP ${AuthRules.nipLength} digit, agar bisa '
+                'masuk dengan NIP. Tidak ditampilkan ke pengguna lain.',
+        },
         child: TextFormField(
+          key: const Key('register-campus-id'),
           controller: _idController,
           enabled: !_isLoading,
+          readOnly: _idFromEmail,
           keyboardType: TextInputType.number,
           textInputAction: TextInputAction.next,
-          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-          validator: _validateNimNip,
+          inputFormatters: [
+            FilteringTextInputFormatter.digitsOnly,
+            LengthLimitingTextInputFormatter(idMax),
+          ],
+          onChanged: (_) => _serverErrors.remove('campusId'),
+          validator: _validateCampusId,
           decoration: brandInputDecoration(
-            hint: 'mis. 2411522019',
-            icon: Icons.badge_outlined,
+            hint: switch (role) {
+              AccountRole.staff => 'mis. 198703152015041002',
+              AccountRole.student => 'Mengikuti email',
+              null => 'mis. 2411522019',
+            },
+            icon: _idFromEmail ? Icons.lock_outline_rounded : Icons.badge_outlined,
           ),
         ),
       ),
-      _LabeledField(
-        label: 'Email kampus',
-        helper: 'Tautan verifikasi dikirim ke email ini.',
-        child: TextFormField(
-          controller: _emailController,
-          enabled: !_isLoading,
-          keyboardType: TextInputType.emailAddress,
-          textInputAction: TextInputAction.next,
-          autofillHints: const [AutofillHints.email],
-          validator: _validateCampusEmail,
-          decoration: brandInputDecoration(
-            hint: 'nama@student.unand.ac.id',
-            icon: Icons.mail_outline_rounded,
-          ),
-        ),
-      ),
-      _LabeledField(
+      AuthLabeledField(
         label: 'Nomor WhatsApp (opsional)',
         helper: 'Hanya dibagikan setelah klaim disetujui kedua pihak.',
         child: TextFormField(
+          key: const Key('register-whatsapp'),
           controller: _phoneController,
           enabled: !_isLoading,
           keyboardType: TextInputType.phone,
           textInputAction: TextInputAction.next,
           autofillHints: const [AutofillHints.telephoneNumber],
-          validator: Validators.reportWhatsapp,
+          inputFormatters: whatsappInputFormatters,
+          validator: AuthRules.validateWhatsapp,
           decoration: brandInputDecoration(
             hint: '08xxxxxxxxxx',
             icon: Icons.phone_outlined,
           ),
         ),
       ),
-      _LabeledField(
+      AuthLabeledField(
         label: 'Kata sandi',
-        child: TextFormField(
-          controller: _passwordController,
-          enabled: !_isLoading,
-          obscureText: _isObscurePassword,
-          textInputAction: TextInputAction.next,
-          autofillHints: const [AutofillHints.newPassword],
-          validator: Validators.password,
-          decoration: brandInputDecoration(
-            hint: 'Minimal 8 karakter',
-            icon: Icons.lock_outline_rounded,
-            suffix: _VisibilityToggle(
-              obscured: _isObscurePassword,
-              onPressed: () =>
-                  setState(() => _isObscurePassword = !_isObscurePassword),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            TextFormField(
+              key: const Key('register-password'),
+              controller: _passwordController,
+              enabled: !_isLoading,
+              obscureText: _isObscurePassword,
+              textInputAction: TextInputAction.next,
+              autofillHints: const [AutofillHints.newPassword],
+              inputFormatters: [
+                LengthLimitingTextInputFormatter(AuthRules.maxPasswordLength),
+              ],
+              onChanged: (_) => _serverErrors.remove('password'),
+              validator: _validatePassword,
+              decoration: brandInputDecoration(
+                hint: 'Minimal ${AuthRules.minPasswordLength} karakter',
+                icon: Icons.lock_outline_rounded,
+                suffix: PasswordVisibilityToggle(
+                  obscured: _isObscurePassword,
+                  onPressed: () =>
+                      setState(() => _isObscurePassword = !_isObscurePassword),
+                ),
+              ),
             ),
-          ),
+            PasswordStrengthMeter(password: _passwordController.text),
+          ],
         ),
       ),
-      _LabeledField(
+      AuthLabeledField(
         label: 'Ulangi kata sandi',
         child: TextFormField(
+          key: const Key('register-confirm'),
           controller: _confirmPasswordController,
           enabled: !_isLoading,
           obscureText: _isObscureConfirm,
@@ -275,7 +463,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
           decoration: brandInputDecoration(
             hint: 'Ketik ulang kata sandi',
             icon: Icons.lock_outline_rounded,
-            suffix: _VisibilityToggle(
+            suffix: PasswordVisibilityToggle(
               obscured: _isObscureConfirm,
               onPressed: () =>
                   setState(() => _isObscureConfirm = !_isObscureConfirm),
@@ -348,192 +536,104 @@ class _Heading extends StatelessWidget {
   }
 }
 
-/// Label di atas field + teks bantuan opsional di bawahnya.
-class _LabeledField extends StatelessWidget {
-  const _LabeledField({required this.label, required this.child, this.helper});
-
-  final String label;
-  final String? helper;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Padding(
-            padding: const EdgeInsets.only(bottom: 8),
-            child: Text(
-              label,
-              style: const TextStyle(
-                fontSize: 13,
-                fontWeight: FontWeight.w700,
-                color: BrandColors.ink,
-              ),
-            ),
-          ),
-          child,
-          if (helper != null)
-            Padding(
-              padding: const EdgeInsets.only(top: 6, left: 4),
-              child: Text(
-                helper!,
-                style: const TextStyle(fontSize: 12, color: BrandColors.muted),
-              ),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _VisibilityToggle extends StatelessWidget {
-  const _VisibilityToggle({required this.obscured, required this.onPressed});
-  final bool obscured;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) {
-    return IconButton(
-      tooltip: obscured ? 'Tampilkan kata sandi' : 'Sembunyikan kata sandi',
-      onPressed: onPressed,
-      color: BrandColors.muted,
-      icon: Icon(
-        obscured ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-        size: 20,
-      ),
-    );
-  }
-}
-
 class _PrivacyConsent extends StatelessWidget {
   const _PrivacyConsent({
     required this.value,
     required this.showError,
     required this.onChanged,
+    required this.onOpenPolicy,
   });
 
   final bool value;
   final bool showError;
   final ValueChanged<bool>? onChanged;
+  final VoidCallback onOpenPolicy;
 
   static const _errorColor = Color(0xFFB42318);
 
   @override
   Widget build(BuildContext context) {
     final onChanged = this.onChanged;
+    const textStyle = TextStyle(
+      fontSize: 13,
+      height: 1.5,
+      color: BrandColors.body,
+    );
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: onChanged == null ? null : () => onChanged(!value),
-          child: Padding(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox.square(
-                  dimension: 24,
-                  child: Checkbox(
-                    value: value,
-                    onChanged: onChanged == null
-                        ? null
-                        : (v) => onChanged(v ?? false),
-                    activeColor: BrandColors.green,
-                    side: BorderSide(
-                      color: showError ? _errorColor : BrandColors.outline,
-                      width: 1.5,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(6),
-                    ),
-                  ),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            SizedBox.square(
+              dimension: 24,
+              child: Checkbox(
+                key: const Key('register-consent'),
+                value: value,
+                onChanged: onChanged == null
+                    ? null
+                    : (v) => onChanged(v ?? false),
+                activeColor: BrandColors.green,
+                side: BorderSide(
+                  color: showError ? _errorColor : BrandColors.outline,
+                  width: 1.5,
                 ),
-                const SizedBox(width: 12),
-                const Expanded(
-                  child: Text.rich(
-                    TextSpan(
-                      text: 'Saya setuju data saya diproses sesuai ',
-                      children: [
-                        TextSpan(
-                          text: 'Kebijakan Privasi Find!t',
-                          style: TextStyle(
-                            fontWeight: FontWeight.w700,
-                            color: BrandColors.green,
-                          ),
-                        ),
-                        TextSpan(text: ' untuk keperluan pelaporan barang.'),
-                      ],
-                    ),
-                    style: TextStyle(
-                      fontSize: 13,
-                      height: 1.5,
-                      color: BrandColors.body,
-                    ),
-                  ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(6),
                 ),
-              ],
+              ),
             ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onChanged == null ? null : () => onChanged(!value),
+                child: const Text.rich(
+                  TextSpan(
+                    text: 'Saya setuju data saya diproses sesuai ',
+                    children: [
+                      TextSpan(
+                        text: 'Kebijakan Privasi Find!t',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: BrandColors.green,
+                        ),
+                      ),
+                      TextSpan(text: ' untuk keperluan pelaporan barang.'),
+                    ],
+                  ),
+                  style: textStyle,
+                ),
+              ),
+            ),
+          ],
+        ),
+        Padding(
+          padding: const EdgeInsets.only(left: 28),
+          child: TextButton.icon(
+            key: const Key('register-privacy-policy'),
+            onPressed: onOpenPolicy,
+            style: TextButton.styleFrom(
+              foregroundColor: BrandColors.green,
+              visualDensity: VisualDensity.compact,
+              textStyle: const TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            icon: const Icon(Icons.shield_outlined, size: 16),
+            label: const Text('Baca kebijakan privasi'),
           ),
         ),
         if (showError)
           const Padding(
-            padding: EdgeInsets.only(left: 36, top: 2),
+            padding: EdgeInsets.only(left: 36),
             child: Text(
               'Centang persetujuan ini untuk melanjutkan.',
               style: TextStyle(fontSize: 12, color: _errorColor),
             ),
           ),
       ],
-    );
-  }
-}
-
-class _ErrorBanner extends StatelessWidget {
-  const _ErrorBanner({required this.message, required this.onRetry});
-  final String message;
-  final VoidCallback? onRetry;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(14, 12, 8, 12),
-      decoration: BoxDecoration(
-        color: const Color(0xFFFEF3F2),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFFECDCA)),
-      ),
-      child: Row(
-        children: [
-          const Icon(
-            Icons.error_outline_rounded,
-            size: 20,
-            color: Color(0xFFB42318),
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              message,
-              style: const TextStyle(
-                fontSize: 13,
-                height: 1.4,
-                color: Color(0xFF912018),
-              ),
-            ),
-          ),
-          TextButton(
-            onPressed: onRetry,
-            style: TextButton.styleFrom(
-              foregroundColor: const Color(0xFFB42318),
-              textStyle: const TextStyle(fontWeight: FontWeight.w700),
-            ),
-            child: const Text('Coba lagi'),
-          ),
-        ],
-      ),
     );
   }
 }

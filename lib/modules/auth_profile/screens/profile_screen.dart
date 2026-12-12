@@ -8,6 +8,13 @@ import 'package:find_it/core/models/item.dart';
 import 'package:find_it/core/routes/app_routes.dart';
 import 'package:find_it/core/services/app_session.dart';
 import 'package:find_it/modules/matching_claim/services/matching_service.dart';
+import 'package:find_it/modules/auth_profile/data/auth_repository.dart';
+import 'package:find_it/modules/auth_profile/domain/auth_rules.dart';
+import 'package:find_it/modules/auth_profile/widgets/auth_components.dart';
+import 'package:find_it/modules/auth_profile/widgets/auth_sheets.dart';
+import 'package:find_it/modules/auth_profile/services/avatar_service.dart';
+import 'package:find_it/modules/reporting/services/device_image_picker.dart'
+    show PhotoAccessException;
 import 'package:find_it/modules/home_discovery/widgets/home_bottom_nav.dart';
 import 'package:find_it/modules/auth_profile/widgets/profile_sections.dart';
 import 'package:find_it/modules/auth_profile/widgets/profile_sheets.dart';
@@ -23,10 +30,16 @@ import 'package:find_it/modules/reporting/widgets/report_theme.dart';
 /// Tampilan ada di `lib/widgets/profile/`; layar ini hanya berisi
 /// pengambilan data, state kecil, dan navigasi.
 class ProfileScreen extends StatefulWidget {
-  const ProfileScreen({super.key, this.repository, this.matchingService});
+  const ProfileScreen({
+    super.key,
+    this.repository,
+    this.matchingService,
+    this.authRepository,
+  });
 
   final ItemRepository? repository;
   final MatchingService? matchingService;
+  final AuthRepository? authRepository;
 
   @override
   State<ProfileScreen> createState() => _ProfileScreenState();
@@ -39,6 +52,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
       widget.repository ?? AppData.repository;
   late final MatchingService _matchingService =
       widget.matchingService ?? AppData.matchingService;
+  late final AuthRepository _auth = widget.authRepository ?? AppData.auth;
+  final AvatarService _avatarService = const AvatarService();
+  bool _avatarBusy = false;
 
   String? get _userId => AppSession.userId;
 
@@ -86,17 +102,105 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Future<void> _editProfile() async {
+    final account = AppSession.account;
+    if (account == null) return;
     final result = await showProfileEditSheet(
       context,
       initialName: AppSession.displayName,
-      initialWhatsapp: AppSession.whatsapp ?? '',
+      initialWhatsapp: account.whatsapp ?? '',
     );
     if (!mounted || result == null) return;
-    setState(() {
-      AppSession.customDisplayName = result.name;
-      AppSession.whatsapp = result.whatsapp.isEmpty ? null : result.whatsapp;
-    });
-    _showSnack('Profil diperbarui.');
+    try {
+      final updated = await _auth.updateProfile(
+        account.id,
+        fullName: result.name,
+        whatsapp: result.whatsapp.isEmpty ? null : result.whatsapp,
+        clearWhatsapp: result.whatsapp.isEmpty,
+      );
+      if (!mounted) return;
+      setState(() => AppSession.update(updated));
+      _showSnack('Profil diperbarui.');
+    } on AuthException catch (e) {
+      _showSnack(e.message);
+    }
+  }
+
+  Future<void> _changeAvatar() async {
+    final account = AppSession.account;
+    if (account == null || _avatarBusy) return;
+    final action = await showAvatarOptionsSheet(
+      context,
+      hasPhoto: account.avatar != null,
+    );
+    if (!mounted || action == null) return;
+
+    if (action == AvatarAction.remove) {
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => AlertDialog(
+          title: const Text('Hapus foto profil?'),
+          content: const Text('Avatar akan kembali menampilkan inisial.'),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('Batal'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Hapus'),
+            ),
+          ],
+        ),
+      );
+      if (!mounted || confirmed != true) return;
+    }
+
+    setState(() => _avatarBusy = true);
+    try {
+      final photo = action == AvatarAction.remove
+          ? null
+          : await _avatarService.pick(
+              fromCamera: action == AvatarAction.camera,
+            );
+      // Batal memilih foto → tidak ada perubahan.
+      if (photo == null && action != AvatarAction.remove) return;
+      final updated = await _auth.updateAvatar(account.id, photo);
+      if (!mounted) return;
+      setState(() => AppSession.update(updated));
+      _showSnack(
+        photo == null ? 'Foto profil dihapus.' : 'Foto profil diperbarui.',
+      );
+    } on PhotoAccessException catch (e) {
+      if (mounted) _showSnack(e.message);
+    } on AuthException catch (e) {
+      if (mounted) _showSnack(e.message);
+    } finally {
+      if (mounted) setState(() => _avatarBusy = false);
+    }
+  }
+
+  Future<void> _verifyEmail() async {
+    final account = AppSession.account;
+    if (account == null || account.emailVerified) return;
+    final updated = await showVerifyEmailSheet(
+      context,
+      repository: _auth,
+      account: account,
+    );
+    if (!mounted || updated == null) return;
+    setState(() => AppSession.update(updated));
+    if (updated.emailVerified) _showSnack('Email kampus terverifikasi.');
+  }
+
+  Future<void> _changePassword() async {
+    final account = AppSession.account;
+    if (account == null) return;
+    final changed = await showChangePasswordSheet(
+      context,
+      repository: _auth,
+      account: account,
+    );
+    if (mounted && changed) _showSnack('Kata sandi berhasil diganti.');
   }
 
   Future<void> _openMyReports() async {
@@ -145,54 +249,18 @@ class _ProfileScreenState extends State<ProfileScreen> {
     if (item != null) _showSnack('Laporan berhasil dipublikasikan.');
   }
 
-  void _toggleMatchAlerts(bool enabled) {
-    setState(() => AppSession.matchAlertsEnabled = enabled);
+  Future<void> _toggleMatchAlerts(bool enabled) async {
+    final account = AppSession.account;
+    if (account == null) return;
+    final updated = await _auth.updateProfile(
+      account.id,
+      matchAlertsEnabled: enabled,
+      instant: true,
+    );
+    if (mounted) setState(() => AppSession.update(updated));
   }
 
-  void _openPrivacy() {
-    showProfileInfoSheet(
-      context,
-      title: 'Privasi & data saya',
-      points: const [
-        (
-          icon: Icons.badge_outlined,
-          title: 'Data akun',
-          body:
-              'Nama, NIM/NIP, dan email kampus dipakai untuk memastikan '
-              'pelapor adalah sivitas Universitas Andalas.',
-        ),
-        (
-          icon: Icons.phone_outlined,
-          title: 'Nomor WhatsApp',
-          body:
-              'Tidak pernah ditampilkan di laporan. Nomor hanya dibagikan '
-              'setelah klaim disetujui oleh kedua pihak.',
-        ),
-        (
-          icon: Icons.lock_outline_rounded,
-          title: 'Detail rahasia barang',
-          body:
-              'Ciri pembeda yang kamu isi hanya dipakai untuk verifikasi '
-              'klaim dan tidak tampil di daftar laporan.',
-        ),
-        (
-          icon: Icons.photo_camera_outlined,
-          title: 'Foto & lokasi',
-          body:
-              'Metadata foto (EXIF) dihapus sebelum diunggah. Lokasi hanya '
-              'disimpan sebatas titik kampus yang kamu pilih.',
-        ),
-        (
-          icon: Icons.history_rounded,
-          title: 'Masa simpan',
-          body:
-              'Laporan aktif otomatis kedaluwarsa setelah '
-              '${ReportRules.expiryDays} hari. Laporan yang kamu hapus '
-              'disembunyikan dari pengguna lain.',
-        ),
-      ],
-    );
-  }
+  void _openPrivacy() => showPrivacyPolicySheet(context);
 
   void _openHelp() {
     showProfileInfoSheet(
@@ -304,12 +372,30 @@ class _ProfileScreenState extends State<ProfileScreen> {
   }
 
   Widget _buildIdentityCard() {
+    final account = AppSession.account;
+    final campusId = account?.campusId;
+    final campusLabel = account == null
+        ? null
+        : campusId == null
+        ? account.role.label
+        : '${account.role.label} · ${account.role.idLabel} $campusId';
+    final whatsapp = account?.whatsapp;
     return ProfileIdentityCard(
       initials: AppSession.initials,
       name: AppSession.displayName,
       email: AppSession.email,
+      campusLabel: whatsapp == null
+          ? campusLabel
+          : [
+              if (campusLabel != null) campusLabel,
+              'WA ${AuthRules.formatWhatsapp(whatsapp)}',
+            ].join(' · '),
       emailVerified: AppSession.emailVerified,
+      onVerify: _verifyEmail,
       onEdit: _editProfile,
+      avatar: AppSession.avatar,
+      avatarBusy: _avatarBusy,
+      onAvatarTap: _changeAvatar,
       stats: [
         (value: _myReports.length, label: 'Laporan'),
         (value: _returnedCount, label: 'Dikembalikan'),
@@ -364,6 +450,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
             onChanged: _toggleMatchAlerts,
             activeTrackColor: ReportColors.green,
           ),
+        ),
+        ProfileMenuTile(
+          key: const Key('profile-change-password'),
+          icon: Icons.lock_reset_rounded,
+          title: 'Ganti kata sandi',
+          tone: ProfileTileTone.neutral,
+          onTap: _changePassword,
         ),
         ProfileMenuTile(
           icon: Icons.shield_outlined,

@@ -1,6 +1,9 @@
 ﻿import 'package:flutter/material.dart';
 
-import 'package:find_it/core/utils/validators.dart';
+import 'package:flutter/services.dart';
+
+import 'package:find_it/modules/auth_profile/domain/auth_rules.dart';
+import 'package:find_it/modules/auth_profile/widgets/auth_components.dart';
 import 'package:find_it/modules/reporting/widgets/report_theme.dart';
 
 /// Lembar bawah & dialog yang dibuka dari halaman Profil.
@@ -48,6 +51,22 @@ class _ProfileEditSheetState extends State<_ProfileEditSheet> {
   );
 
   @override
+  void initState() {
+    super.initState();
+    _nameController.addListener(_onChanged);
+    _whatsappController.addListener(_onChanged);
+  }
+
+  void _onChanged() => setState(() {});
+
+  /// Tombol Simpan aktif hanya bila ada yang berubah.
+  bool get _isDirty =>
+      AuthRules.normalizeName(_nameController.text) !=
+          AuthRules.normalizeName(widget.initialName) ||
+      (AuthRules.normalizeWhatsapp(_whatsappController.text) ?? '') !=
+          (AuthRules.normalizeWhatsapp(widget.initialWhatsapp) ?? '');
+
+  @override
   void dispose() {
     _nameController.dispose();
     _whatsappController.dispose();
@@ -56,8 +75,12 @@ class _ProfileEditSheetState extends State<_ProfileEditSheet> {
 
   void _save() {
     if (!_formKey.currentState!.validate()) return;
+    if (!_isDirty) {
+      Navigator.pop(context);
+      return;
+    }
     Navigator.pop<ProfileEdit>(context, (
-      name: _nameController.text.trim(),
+      name: AuthRules.normalizeName(_nameController.text),
       whatsapp: _whatsappController.text.trim(),
     ));
   }
@@ -69,6 +92,7 @@ class _ProfileEditSheetState extends State<_ProfileEditSheet> {
       padding: EdgeInsets.fromLTRB(20, 0, 20, 20 + keyboard),
       child: Form(
         key: _formKey,
+        autovalidateMode: AutovalidateMode.onUserInteraction,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -88,10 +112,14 @@ class _ProfileEditSheetState extends State<_ProfileEditSheet> {
               controller: _nameController,
               textCapitalization: TextCapitalization.words,
               textInputAction: TextInputAction.next,
-              validator: Validators.registerName,
+              inputFormatters: [
+                LengthLimitingTextInputFormatter(AuthRules.maxNameLength),
+              ],
+              validator: (v) =>
+                  AuthRules.validateFullName(v, field: 'Nama lengkap'),
               decoration: reportInputDecoration(
                 prefixIcon: const Icon(Icons.person_outline_rounded, size: 20),
-              ).copyWith(labelText: 'Nama tampilan'),
+              ).copyWith(labelText: 'Nama lengkap'),
             ),
             const SizedBox(height: 14),
             TextFormField(
@@ -99,7 +127,8 @@ class _ProfileEditSheetState extends State<_ProfileEditSheet> {
               controller: _whatsappController,
               keyboardType: TextInputType.phone,
               textInputAction: TextInputAction.done,
-              validator: Validators.reportWhatsapp,
+              inputFormatters: whatsappInputFormatters,
+              validator: AuthRules.validateWhatsapp,
               onFieldSubmitted: (_) => _save(),
               decoration:
                   reportInputDecoration(
@@ -108,13 +137,14 @@ class _ProfileEditSheetState extends State<_ProfileEditSheet> {
                   ).copyWith(
                     labelText: 'Nomor WhatsApp (opsional)',
                     helperText:
-                        'Hanya dibagikan setelah klaim disetujui kedua pihak.',
+                        'Kosongkan untuk menghapus. Hanya dibagikan setelah '
+                        'klaim disetujui kedua pihak.',
                   ),
             ),
             const SizedBox(height: 20),
             FilledButton(
               key: const Key('profile-edit-save'),
-              onPressed: _save,
+              onPressed: _isDirty ? _save : null,
               style: FilledButton.styleFrom(
                 backgroundColor: ReportColors.green,
                 minimumSize: const Size.fromHeight(52),
@@ -133,6 +163,84 @@ class _ProfileEditSheetState extends State<_ProfileEditSheet> {
       ),
     );
   }
+}
+
+// ========================================================== Foto profil
+
+enum AvatarAction { camera, gallery, remove }
+
+/// Pilihan sumber foto profil. [hasPhoto] menampilkan opsi "Hapus foto".
+Future<AvatarAction?> showAvatarOptionsSheet(
+  BuildContext context, {
+  required bool hasPhoto,
+}) {
+  return showModalBottomSheet<AvatarAction>(
+    context: context,
+    showDragHandle: true,
+    backgroundColor: ReportColors.surface,
+    builder: (sheetContext) {
+      Widget option(
+        AvatarAction action,
+        IconData icon,
+        String label, {
+        bool danger = false,
+      }) {
+        final color = danger ? ReportColors.lost : ReportColors.ink;
+        return ListTile(
+          key: Key('avatar-${action.name}'),
+          leading: Icon(icon, color: danger ? ReportColors.lost : ReportColors.green),
+          title: Text(
+            label,
+            style: TextStyle(fontWeight: FontWeight.w600, color: color),
+          ),
+          onTap: () => Navigator.pop(sheetContext, action),
+        );
+      }
+
+      return SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Padding(
+                padding: EdgeInsets.fromLTRB(20, 0, 20, 4),
+                child: Text(
+                  'Foto profil',
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                ),
+              ),
+              const Padding(
+                padding: EdgeInsets.fromLTRB(20, 0, 20, 8),
+                child: Text(
+                  'Foto dipotong persegi dan metadata lokasinya dihapus.',
+                  style: TextStyle(fontSize: 13, color: ReportColors.muted),
+                ),
+              ),
+              option(
+                AvatarAction.camera,
+                Icons.photo_camera_outlined,
+                'Ambil foto',
+              ),
+              option(
+                AvatarAction.gallery,
+                Icons.photo_library_outlined,
+                'Pilih dari galeri',
+              ),
+              if (hasPhoto)
+                option(
+                  AvatarAction.remove,
+                  Icons.delete_outline_rounded,
+                  'Hapus foto',
+                  danger: true,
+                ),
+            ],
+          ),
+        ),
+      );
+    },
+  );
 }
 
 // ========================================================= Lembar info
@@ -239,8 +347,9 @@ Future<bool> confirmSignOut(BuildContext context) async {
     builder: (dialogContext) => AlertDialog(
       title: const Text('Keluar dari Find!t?'),
       content: const Text(
-        'Draf laporan yang belum dikirim akan hilang. Kamu bisa masuk lagi '
-        'kapan saja dengan email kampus.',
+        'Draf laporan yang belum dikirim akan dihapus dari perangkat ini. '
+        'Profil dan laporanmu tetap tersimpan; kamu bisa masuk lagi kapan '
+        'saja.',
       ),
       actions: [
         TextButton(
