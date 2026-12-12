@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 
 import 'package:find_it/core/data/app_data.dart';
 import 'package:find_it/core/data/item_repository.dart';
@@ -74,7 +74,13 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
     AppData.reportNotifications.checkExpiry(items, _userId);
     setState(() {
       _items = items;
-      _notices = AppData.reportNotifications.unread;
+      // Pengingat disimpan per perangkat; tampilkan hanya yang terkait
+      // laporan milik pengguna ini (atau tanpa laporan, mis. gagal kirim).
+      final ownIds = {for (final item in items) item.id};
+      _notices = [
+        for (final notice in AppData.reportNotifications.unread)
+          if (notice.itemId == null || ownIds.contains(notice.itemId)) notice,
+      ];
       _drafts = [
         for (final isFound in const [false, true])
           if (AppData.reportDrafts.read(isFound: isFound) case final draft?)
@@ -135,7 +141,10 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
   }
 
   void _dismissNotices() {
-    AppData.reportNotifications.markAllRead();
+    // Hanya pengingat milik pengguna ini yang ditandai dibaca.
+    for (final notice in _notices) {
+      notice.read = true;
+    }
     setState(() => _notices = const []);
   }
 
@@ -232,7 +241,7 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
         if (ReportRules.needsExpiryReminder(item, now)) {
           return [
             _CardAction(
-              'Perpanjang ${ReportRules.expiryDays} hari',
+              'Perpanjang ${ReportRules.expiryDaysFor(isFound: item.isFound)} hari',
               () => _afterAction(_actions.extend(context, item)),
               primary: true,
             ),
@@ -251,7 +260,7 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
       case ReportStatus.expired:
         return [
           _CardAction(
-            'Perpanjang ${ReportRules.expiryDays} hari',
+            'Perpanjang ${ReportRules.expiryDaysFor(isFound: item.isFound)} hari',
             () => _afterAction(_actions.extend(context, item)),
             primary: true,
           ),
@@ -450,13 +459,14 @@ class _ReportCard extends StatelessWidget {
               if (showProgress) ...[
                 const SizedBox(height: 12),
                 ReportProgressBar(
-                  value: days / ReportRules.expiryDays,
+                  value: (days / ReportRules.expiryDaysFor(isFound: item.isFound))
+                      .clamp(0.0, 1.0),
                   color: reminder || item.status == ReportStatus.expired
                       ? const Color(0xFFD98A0B)
                       : ReportColors.green,
                   semanticsLabel:
                       'Masa berlaku tersisa $days dari '
-                      '${ReportRules.expiryDays} hari',
+                      '${ReportRules.expiryDaysFor(isFound: item.isFound)} hari',
                 ),
               ],
               if (actions.isNotEmpty) ...[

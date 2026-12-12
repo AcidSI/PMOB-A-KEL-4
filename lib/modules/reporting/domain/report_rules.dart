@@ -1,4 +1,4 @@
-﻿import 'dart:math' as math;
+import 'dart:math' as math;
 
 import 'package:find_it/core/models/item.dart';
 import 'package:find_it/modules/reporting/models/report_category.dart';
@@ -14,11 +14,34 @@ class ReportRules {
   static const int maxPhotoBytes = 2 * 1024 * 1024; // NFR-05
   static const Duration foundPhotoMaxAge = Duration(minutes: 30); // FR-R11
   static const double foundPhotoMaxDistanceMeters = 500; // FR-R11
-  static const int expiryDays = 90; // FR-R10
+  /// FR-R10 (revisi): masa berlaku dibedakan per jenis laporan.
+  /// Ditemukan lebih pendek karena barangnya ada di tangan penemu/pos dan
+  /// status laporan harus mengikuti keadaan nyata; Hilang lebih panjang
+  /// karena pemilik biasanya masih berharap. Keduanya bisa diperpanjang.
+  static const int foundExpiryDays = 30;
+  static const int lostExpiryDays = 60;
+
+  /// Nilai lama (sebelum dibedakan per jenis). Dipertahankan agar kode di
+  /// branch lain yang masih memakainya tetap terkompilasi; pakai
+  /// [expiryDaysFor].
+  @Deprecated('Gunakan expiryDaysFor(isFound: ...)')
+  static const int expiryDays = lostExpiryDays;
   static const int expiryReminderDays = 7; // FR-R10 / FR-R06
   static const int minNameLength = 3;
   static const int maxNameLength = 60;
+  static const int minDescriptionLength = 10;
   static const int maxDescriptionLength = 300;
+  static const int minLocationLength = 3;
+  static const int maxLocationLength = 80;
+  static const int maxColorBrandLength = 30;
+  static const int maxKeepingNoteLength = 80;
+
+  /// Rentang waktu hilang paling lebar (lebih dari ini, pencocokan waktu
+  /// tidak lagi bermakna).
+  static const Duration maxEventRange = Duration(days: 7);
+
+  /// Waktu kejadian paling lama yang masih diterima.
+  static const Duration maxEventAge = Duration(days: 365);
   static const int maxSecretDetailLength = 150;
   static const int minSecretDetailLength = 5;
   static const int minLongNumberDigits = 6;
@@ -88,6 +111,10 @@ class ReportRules {
 
   // ----------------------------------------------------------- Input form
 
+  static final RegExp _letter = RegExp(r'[A-Za-zÀ-ÖØ-öø-ÿ]');
+
+  static int _letterCount(String text) => _letter.allMatches(text).length;
+
   static String? validateName(String? value) {
     final text = value?.trim() ?? '';
     if (text.isEmpty) return 'Nama barang wajib diisi';
@@ -97,7 +124,62 @@ class ReportRules {
     if (text.length > maxNameLength) {
       return 'Nama barang maksimal $maxNameLength karakter';
     }
+    if (_letterCount(text) < 2) {
+      return 'Tulis jenis barangnya, mis. "Dompet kulit"';
+    }
     return null;
+  }
+
+  /// Deskripsi publik: 10–300 karakter dan berisi kata, bukan hanya angka
+  /// atau tanda baca.
+  static String? validateDescription(String? value) {
+    final text = value?.trim() ?? '';
+    if (text.isEmpty) return 'Deskripsi wajib diisi';
+    if (text.length < minDescriptionLength) {
+      return 'Deskripsi minimal $minDescriptionLength karakter, mis. warna, '
+          'ukuran, atau kondisi barang';
+    }
+    if (text.length > maxDescriptionLength) {
+      return 'Deskripsi maksimal $maxDescriptionLength karakter';
+    }
+    if (_letterCount(text) < 5) return 'Jelaskan barangnya dengan kata-kata';
+    return validatePublicText(text);
+  }
+
+  static String? validateLocation(String? value) {
+    final text = value?.trim() ?? '';
+    if (text.isEmpty) return 'Lokasi wajib diisi';
+    if (text.length < minLocationLength) {
+      return 'Lokasi minimal $minLocationLength karakter';
+    }
+    if (text.length > maxLocationLength) {
+      return 'Lokasi maksimal $maxLocationLength karakter';
+    }
+    return validatePublicText(text);
+  }
+
+  /// Warna & merek opsional, pendek, dan tanpa kontak.
+  static String? validateColorBrand(String? value, {String field = 'Isian'}) {
+    final text = value?.trim() ?? '';
+    if (text.isEmpty) return null;
+    if (text.length > maxColorBrandLength) {
+      return '$field maksimal $maxColorBrandLength karakter';
+    }
+    return validatePublicText(text);
+  }
+
+  /// Tempat penitipan (tampil publik di detail): wajib bila dititipkan.
+  static String? validateKeepingNote(String? value, {required bool required}) {
+    final text = value?.trim() ?? '';
+    if (text.isEmpty) {
+      return required
+          ? 'Sebutkan tempat penitipan, mis. Pos satpam Gedung F'
+          : null;
+    }
+    if (text.length > maxKeepingNoteLength) {
+      return 'Maksimal $maxKeepingNoteLength karakter';
+    }
+    return validatePublicText(text);
   }
 
   /// Waktu kejadian tidak boleh di masa depan; akhir rentang (jika ada)
@@ -110,12 +192,19 @@ class ReportRules {
     if (start.isAfter(now)) {
       return 'Waktu kejadian tidak boleh melewati waktu sekarang.';
     }
+    if (now.difference(start) > maxEventAge) {
+      return 'Waktu kejadian paling lama ${maxEventAge.inDays} hari yang lalu.';
+    }
     if (end != null) {
       if (end.isAfter(now)) {
         return 'Akhir rentang waktu tidak boleh melewati waktu sekarang.';
       }
       if (end.isBefore(start)) {
         return 'Akhir rentang waktu harus setelah waktu mulai.';
+      }
+      if (end.difference(start) > maxEventRange) {
+        return 'Rentang waktu maksimal ${maxEventRange.inDays} hari. Persempit '
+            'agar pencocokan lebih akurat.';
       }
     }
     return null;
@@ -140,6 +229,18 @@ class ReportRules {
   );
   static final RegExp _emailPattern = RegExp(r'[\w.+-]+@[\w-]+(\.[\w-]+)+');
 
+  /// Tautan web/kontak (wa.me, t.me, bit.ly, http…, www…).
+  static final RegExp _linkPattern = RegExp(
+    r'(https?://|www\.|\b(wa|t)\.me/|\bbit\.ly/|\bs\.id/)',
+    caseSensitive: false,
+  );
+
+  /// Akun media sosial, mis. "@budi_01" atau "ig: budi".
+  static final RegExp _handlePattern = RegExp(
+    r'(^|\s)@[A-Za-z0-9_.]{3,}|\b(ig|instagram|line|tiktok|telegram)\s*[:=]',
+    caseSensitive: false,
+  );
+
   /// Teks publik (nama & deskripsi, semua kategori) tidak boleh memuat nomor
   /// HP atau email. Kontak dibagikan lewat alur klaim setelah disetujui.
   static String? validatePublicText(String? value) {
@@ -150,6 +251,13 @@ class ReportRules {
     }
     if (_emailPattern.hasMatch(text)) {
       return 'Jangan tulis alamat email di laporan publik.';
+    }
+    if (_linkPattern.hasMatch(text)) {
+      return 'Jangan cantumkan tautan di laporan publik.';
+    }
+    if (_handlePattern.hasMatch(text)) {
+      return 'Jangan cantumkan akun media sosial. Kontak dibagikan setelah '
+          'klaim disetujui.';
     }
     return null;
   }
@@ -222,8 +330,12 @@ class ReportRules {
 
   // ----------------------------------------------------------- Kedaluwarsa
 
-  static DateTime expiryFrom(DateTime from) =>
-      from.add(const Duration(days: expiryDays));
+  static int expiryDaysFor({required bool isFound}) =>
+      isFound ? foundExpiryDays : lostExpiryDays;
+
+  /// [isFound] bawaan false (Hilang) agar pemanggil lama tetap jalan.
+  static DateTime expiryFrom(DateTime from, {bool isFound = false}) =>
+      from.add(Duration(days: expiryDaysFor(isFound: isFound)));
 
   /// Laporan aktif yang melewati `expiresAt` berstatus Expired.
   static bool isPastExpiry(Item item, DateTime now) {

@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 
@@ -65,16 +65,23 @@ class ReportActions {
     return _run(
       context,
       () => ReportUpdated(_repository.extend(item.id, userId: _userId)),
-      'Masa berlaku diperpanjang ${ReportRules.expiryDays} hari.',
+      'Masa berlaku diperpanjang '
+      '${ReportRules.expiryDaysFor(isFound: item.isFound)} hari.',
     );
   }
 
   /// Tutup laporan dengan alasan (barang ketemu sendiri, dll.).
+  /// Alasan "dititipkan" bukan penutupan: barang masih menunggu pemiliknya,
+  /// jadi laporan tetap aktif dan hanya keberadaannya yang diperbarui.
+  static const _handedToPost = 'Barang saya titipkan ke pos satpam / TU';
+
   Future<ReportActionResult?> close(BuildContext context, Item item) async {
     final reasons = item.isFound
-        ? const [
+        ? [
             'Barang sudah dikembalikan langsung ke pemiliknya',
-            'Barang diserahkan ke pihak kampus (satpam/TU)',
+            if (item.status == ReportStatus.active &&
+                item.keeping != ItemKeeping.atSecurityPost)
+              _handedToPost,
             'Lainnya',
           ]
         : const [
@@ -127,6 +134,7 @@ class ReportActions {
       ),
     );
     if (reason == null || !context.mounted) return null;
+    if (reason == _handedToPost) return _markHandedToPost(context, item);
     var finalReason = reason;
     if (reason == 'Lainnya') {
       final other = await _askOtherReason(context);
@@ -143,6 +151,85 @@ class ReportActions {
   }
 
   /// Alasan bebas saat pengguna memilih "Lainnya".
+  /// Perbarui keberadaan barang menjadi "dititipkan" tanpa menutup laporan.
+  Future<ReportActionResult?> _markHandedToPost(
+    BuildContext context,
+    Item item,
+  ) async {
+    final place = await _askText(
+      context,
+      title: 'Dititipkan di mana?',
+      hint: 'mis. Pos satpam Gedung F',
+      confirmLabel: 'Simpan',
+      maxLength: ReportRules.maxKeepingNoteLength,
+      validator: (v) => ReportRules.validateKeepingNote(v, required: true),
+    );
+    if (place == null || !context.mounted) return null;
+    return _run(
+      context,
+      () => ReportUpdated(
+        _repository.update(
+          item.copyWith(
+            keeping: ItemKeeping.atSecurityPost,
+            keepingNote: place,
+          ),
+        ),
+      ),
+      'Keberadaan barang diperbarui. Laporan tetap aktif agar pemiliknya '
+          'bisa menemukan dan mengklaim.',
+    );
+  }
+
+  /// Dialog isian satu baris dengan validasi.
+  Future<String?> _askText(
+    BuildContext context, {
+    required String title,
+    required String hint,
+    required String confirmLabel,
+    required int maxLength,
+    required String? Function(String?) validator,
+  }) async {
+    final controller = TextEditingController();
+    final result = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, setDialogState) {
+          final error = controller.text.isEmpty
+              ? null
+              : validator(controller.text);
+          return AlertDialog(
+            title: Text(title),
+            content: TextField(
+              controller: controller,
+              autofocus: true,
+              maxLength: maxLength,
+              textCapitalization: TextCapitalization.sentences,
+              onChanged: (_) => setDialogState(() {}),
+              decoration: InputDecoration(hintText: hint, errorText: error),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Batal'),
+              ),
+              FilledButton(
+                onPressed: validator(controller.text) != null
+                    ? null
+                    : () => Navigator.pop(
+                        dialogContext,
+                        controller.text.trim(),
+                      ),
+                child: Text(confirmLabel),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    controller.dispose();
+    return result;
+  }
+
   Future<String?> _askOtherReason(BuildContext context) async {
     final controller = TextEditingController();
     final result = await showDialog<String>(

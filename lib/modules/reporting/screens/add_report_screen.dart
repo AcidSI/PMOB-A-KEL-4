@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:latlong2/latlong.dart';
 
 import 'package:find_it/core/data/app_data.dart';
@@ -10,6 +11,7 @@ import 'package:find_it/modules/reporting/data/report_draft_store.dart';
 import 'package:find_it/modules/reporting/domain/camera_photo_status.dart';
 import 'package:find_it/modules/reporting/domain/report_rules.dart';
 import 'package:find_it/core/models/item.dart';
+import 'package:find_it/modules/reporting/models/item_color.dart';
 import 'package:find_it/modules/reporting/models/report_category.dart';
 import 'package:find_it/modules/reporting/models/report_photo_entry.dart';
 import 'package:find_it/core/routes/app_routes.dart';
@@ -157,6 +159,11 @@ class _AddReportScreenState extends State<AddReportScreen> {
     // Saran kategori & lokasi diperbarui saat pengguna mengetik.
     _suggestedCategory = ReportCategories.suggestFor(_nameController.text);
     _nameController.addListener(_onNameChanged);
+    _nameController.addListener(_onColorSourceChanged);
+    _descriptionController.addListener(_onColorSourceChanged);
+    _suggestedColor = ItemColorOptions.suggestFor(
+      '${_nameController.text} ${_descriptionController.text}',
+    );
     _locationController.addListener(_onLocationChanged);
     if (widget.isFound) {
       _photoTicker = Timer.periodic(const Duration(seconds: 30), (_) {
@@ -181,6 +188,30 @@ class _AddReportScreenState extends State<AddReportScreen> {
 
   /// Kategori yang disarankan dari nama barang (B1).
   ReportCategory? _suggestedCategory;
+
+  /// Kelompok warna yang disarankan dari nama/deskripsi barang.
+  ItemColorOption? _suggestedColor;
+
+  void _onColorSourceChanged() {
+    final suggestion = ItemColorOptions.suggestFor(
+      '${_nameController.text} ${_descriptionController.text}',
+    );
+    if (suggestion?.id != _suggestedColor?.id) {
+      setState(() => _suggestedColor = suggestion);
+    }
+  }
+
+  /// Warna lama berupa teks bebas → kelompok baku bila dikenali; bila tidak,
+  /// teks lama dipertahankan apa adanya.
+  static String _normalizeColor(String? value) =>
+      ItemColorOptions.fromLegacy(value)?.name ?? (value ?? '').trim();
+
+  void _setColor(String? name) {
+    setState(() {
+      _colorController.text = name ?? '';
+      _isDirty = true;
+    });
+  }
 
   void _onNameChanged() {
     final suggestion = ReportCategories.suggestFor(_nameController.text);
@@ -216,7 +247,7 @@ class _AddReportScreenState extends State<AddReportScreen> {
   void _fillFromItem(Item item) {
     _nameController.text = item.nameItem;
     _descriptionController.text = item.description;
-    _colorController.text = item.color ?? '';
+    _colorController.text = _normalizeColor(item.color);
     _brandController.text = item.brand ?? '';
     _secretDetailController.text = item.secretDetail ?? '';
     _locationController.text = item.location;
@@ -262,12 +293,12 @@ class _AddReportScreenState extends State<AddReportScreen> {
     // Deskripsi publik ikut disalin agar penemu tidak mengetik ulang dan
     // pencocokan dengan laporan pasangan lebih akurat. Tetap bisa diubah.
     _descriptionController.text = source.description;
-    _colorController.text = source.color ?? '';
+    _colorController.text = _normalizeColor(source.color);
     _brandController.text = source.brand ?? '';
     _category = ReportCategories.byName(source.category) != null
         ? source.category
         : ReportCategories.fromLegacy(source.category);
-    _category2 = source.category2;
+    // Kategori kedua tidak lagi diisi lewat form, jadi tidak disalin.
   }
 
   void _applyDraft(ReportDraft draft) {
@@ -275,7 +306,7 @@ class _AddReportScreenState extends State<AddReportScreen> {
       _nameController.text = draft.name;
       _descriptionController.text = draft.description;
       _locationController.text = draft.location;
-      _colorController.text = draft.color;
+      _colorController.text = _normalizeColor(draft.color);
       _brandController.text = draft.brand;
       _secretDetailController.text = draft.secretDetail;
       _keepingNoteController.text = draft.keepingNote;
@@ -429,7 +460,24 @@ class _AddReportScreenState extends State<AddReportScreen> {
       initialTime: TimeOfDay.fromDateTime(initial),
     );
     if (!mounted || time == null) return null;
-    return DateTime(date.year, date.month, date.day, time.hour, time.minute);
+    final picked = DateTime(
+      date.year,
+      date.month,
+      date.day,
+      time.hour,
+      time.minute,
+    );
+    // Pemilih jam tidak bisa dibatasi, jadi waktu yang belum terjadi
+    // (mis. hari ini jam 15.00 padahal baru jam 14.00) langsung ditolak di
+    // sini, bukan baru saat laporan dikirim.
+    if (picked.isAfter(DateTime.now())) {
+      _showSnack(
+        'Waktu ${Item.formatDateTime(picked)} belum terjadi. Pilih waktu '
+        'sekarang atau sebelumnya.',
+      );
+      return null;
+    }
+    return picked;
   }
 
   Future<void> _selectStart() async {
@@ -445,47 +493,18 @@ class _AddReportScreenState extends State<AddReportScreen> {
   Future<void> _selectEnd() async {
     final picked = await _pickDateTime(_eventEnd);
     if (picked == null) return;
+    if (picked.isBefore(_eventStart)) {
+      _showSnack('Waktu "sampai" harus setelah waktu "dari".');
+      return;
+    }
+    if (picked.difference(_eventStart) > ReportRules.maxEventRange) {
+      _showSnack(
+        'Rentang waktu maksimal ${ReportRules.maxEventRange.inDays} hari.',
+      );
+      return;
+    }
     setState(() {
       _eventEnd = picked;
-      _isDirty = true;
-    });
-  }
-
-  // ---------------------------------------------------------- Kategori
-
-  Future<void> _pickSecondCategory() async {
-    final choice = await showModalBottomSheet<String>(
-      context: context,
-      builder: (sheetContext) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            const ListTile(
-              title: Text(
-                'Kategori kedua (opsional)',
-                style: TextStyle(fontWeight: FontWeight.w700),
-              ),
-              subtitle: Text('Untuk barang gabungan, mis. tas berisi laptop'),
-            ),
-            ListTile(
-              title: const Text('Tidak ada'),
-              onTap: () => Navigator.pop(sheetContext, ''),
-            ),
-            for (final category in ReportCategories.all)
-              if (category.name != _category)
-                ListTile(
-                  title: Text(category.name),
-                  subtitle: Text(category.examples),
-                  selected: category.name == _category2,
-                  onTap: () => Navigator.pop(sheetContext, category.name),
-                ),
-          ],
-        ),
-      ),
-    );
-    if (!mounted || choice == null) return;
-    setState(() {
-      _category2 = choice.isEmpty ? null : choice;
       _isDirty = true;
     });
   }
@@ -720,7 +739,9 @@ class _AddReportScreenState extends State<AddReportScreen> {
       if (_category == null) 'kategori',
       if (_validateDescription(_descriptionController.text) != null)
         'deskripsi',
-      if (Validators.reportLocation(_locationController.text) != null) 'lokasi',
+      if (ReportRules.validateLocation(_locationController.text) != null) 'lokasi',
+      if (ReportRules.validateColorBrand(_brandController.text) != null)
+        'merek',
       if (widget.isFound &&
           _validateSecret(_secretDetailController.text) != null)
         'ciri rahasia',
@@ -735,8 +756,7 @@ class _AddReportScreenState extends State<AddReportScreen> {
       ReportRules.validatePublicText(value);
 
   String? _validateDescription(String? value) =>
-      Validators.reportDescription(value) ??
-      ReportRules.validatePublicText(value);
+      ReportRules.validateDescription(value);
 
   /// Ciri rahasia wajib untuk laporan Ditemukan, kecuali penemu memilih
   /// "Tidak ada ciri". Tidak divalidasi saat dikunci verifikasi klaim.
@@ -786,9 +806,12 @@ class _AddReportScreenState extends State<AddReportScreen> {
     }
     if (widget.isFound) {
       if (_keeping == null) return 'Pilih keberadaan barang saat ini.';
-      if (_keeping == ItemKeeping.atSecurityPost &&
-          _keepingNoteController.text.trim().isEmpty) {
-        return 'Sebutkan tempat penitipan barang (mis. Pos satpam Gedung F).';
+      if (_keeping == ItemKeeping.atSecurityPost) {
+        final noteError = ReportRules.validateKeepingNote(
+          _keepingNoteController.text,
+          required: true,
+        );
+        if (noteError != null) return noteError;
       }
       if (_photos.isEmpty) {
         return 'Laporan barang ditemukan wajib menyertakan minimal 1 foto.';
@@ -1401,6 +1424,9 @@ class _AddReportScreenState extends State<AddReportScreen> {
             controller: _keepingNoteController,
             enabled: !_isSubmitting,
             textCapitalization: TextCapitalization.sentences,
+            maxLength: ReportRules.maxKeepingNoteLength,
+            validator: (v) =>
+                ReportRules.validateKeepingNote(v, required: true),
             decoration: reportInputDecoration(
               hint: 'Tempat penitipan, mis. Pos satpam Gedung F',
               prefixIcon: const Icon(Icons.location_city_outlined),
@@ -1649,24 +1675,26 @@ class _AddReportScreenState extends State<AddReportScreen> {
                     'nomor kartu, dan samarkan KTM/ATM di foto.',
               ),
             ],
-            const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: TextButton.icon(
-                key: const Key('report-category2'),
-                onPressed: _isSubmitting || locked ? null : _pickSecondCategory,
-                icon: const Icon(Icons.add_circle_outline, size: 18),
-                label: Text(
-                  _category2 == null
-                      ? 'Tambah kategori kedua (opsional)'
-                      : 'Kategori kedua: $_category2',
-                ),
-                style: TextButton.styleFrom(
-                  foregroundColor: ReportColors.green,
-                  padding: EdgeInsets.zero,
+            // Kategori kedua tidak lagi diisi lewat form. Laporan lama yang
+            // sudah punya kategori kedua tetap menampilkannya dan bisa
+            // menghapusnya.
+            if (_category2 case final second?) ...[
+              const SizedBox(height: 8),
+              Align(
+                alignment: Alignment.centerLeft,
+                child: InputChip(
+                  key: const Key('report-category2-legacy'),
+                  label: Text('Kategori kedua: $second'),
+                  labelStyle: const TextStyle(fontSize: 12),
+                  onDeleted: _isSubmitting || locked
+                      ? null
+                      : () => setState(() {
+                          _category2 = null;
+                          _isDirty = true;
+                        }),
                 ),
               ),
-            ),
+            ],
           ],
         ),
       ),
@@ -1686,7 +1714,9 @@ class _AddReportScreenState extends State<AddReportScreen> {
     return ReportField(
       label: 'Deskripsi umum',
       required: true,
-      helper: 'Ciri khusus simpan di bagian rahasia agar tidak ditiru.',
+      helper:
+          'Model, ukuran, isi, kondisi, stiker, atau nuansa warna (mis. '
+          'navy). Ciri khusus simpan di bagian rahasia agar tidak ditiru.',
       child: TextFormField(
         key: const Key('report-description'),
         controller: _descriptionController,
@@ -1697,38 +1727,97 @@ class _AddReportScreenState extends State<AddReportScreen> {
         textCapitalization: TextCapitalization.sentences,
         validator: _validateDescription,
         decoration: reportInputDecoration(
-          hint: 'Warna, ukuran, kondisi yang boleh dilihat publik',
+          hint: 'mis. Biru navy, ukuran sedang, ada stiker, resleting rusak',
         ),
       ),
     );
   }
 
+  /// Warna dominan (pilihan kelompok baku) + merek (teks singkat).
   Widget _colorBrandRow() {
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
+    final current = _colorController.text.trim();
+    final legacy = current.isNotEmpty && ItemColorOptions.byName(current) == null
+        ? current
+        : null;
+    final suggestion = current.isEmpty ? _suggestedColor : null;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Expanded(
-          child: ReportField(
-            label: 'Warna',
-            child: TextFormField(
-              key: const Key('report-color'),
-              controller: _colorController,
-              enabled: !_isSubmitting,
-              textCapitalization: TextCapitalization.sentences,
-              decoration: reportInputDecoration(hint: 'mis. Hitam'),
-            ),
+        ReportField(
+          label: 'Warna dominan',
+          helper: 'Pilih kelompok warnanya. Nuansa spesifik (navy, maroon, '
+              'dll.) tulis di deskripsi.',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              if (suggestion != null) ...[
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: ActionChip(
+                    key: const Key('report-color-suggestion'),
+                    avatar: const Icon(
+                      Icons.auto_awesome_outlined,
+                      size: 16,
+                      color: ReportColors.green,
+                    ),
+                    label: Text('Saran: ${suggestion.name}'),
+                    labelStyle: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: ReportColors.green,
+                    ),
+                    backgroundColor: ReportColors.mint,
+                    side: BorderSide.none,
+                    shape: const StadiumBorder(),
+                    onPressed: _isSubmitting
+                        ? null
+                        : () => _setColor(suggestion.name),
+                  ),
+                ),
+                const SizedBox(height: 8),
+              ],
+              Wrap(
+                key: const Key('report-color-list'),
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (final option in ItemColorOptions.all)
+                    _ColorChip(
+                      key: Key('report-color-${option.id}'),
+                      option: option,
+                      selected: current == option.name,
+                      onTap: _isSubmitting
+                          ? null
+                          : () => _setColor(
+                              current == option.name ? null : option.name,
+                            ),
+                    ),
+                  if (legacy != null)
+                    InputChip(
+                      key: const Key('report-color-legacy'),
+                      label: Text(legacy),
+                      selected: true,
+                      showCheckmark: false,
+                      onDeleted: _isSubmitting ? null : () => _setColor(null),
+                    ),
+                ],
+              ),
+            ],
           ),
         ),
-        const SizedBox(width: 10),
-        Expanded(
-          child: ReportField(
-            label: 'Merek',
-            child: TextFormField(
-              key: const Key('report-brand'),
-              controller: _brandController,
-              enabled: !_isSubmitting,
-              textCapitalization: TextCapitalization.words,
-              decoration: reportInputDecoration(hint: 'mis. Eiger'),
+        ReportField(
+          label: 'Merek',
+          child: TextFormField(
+            key: const Key('report-brand'),
+            controller: _brandController,
+            enabled: !_isSubmitting,
+            textCapitalization: TextCapitalization.words,
+            inputFormatters: [
+              LengthLimitingTextInputFormatter(ReportRules.maxColorBrandLength),
+            ],
+            validator: (v) => ReportRules.validateColorBrand(v, field: 'Merek'),
+            decoration: reportInputDecoration(
+              hint: 'mis. Eiger. Kosongkan kalau tidak tahu',
             ),
           ),
         ),
@@ -1820,7 +1909,10 @@ class _AddReportScreenState extends State<AddReportScreen> {
             controller: _locationController,
             enabled: !_isSubmitting && !locked,
             textCapitalization: TextCapitalization.sentences,
-            validator: Validators.reportLocation,
+            inputFormatters: [
+              LengthLimitingTextInputFormatter(ReportRules.maxLocationLength),
+            ],
+            validator: ReportRules.validateLocation,
             decoration: reportInputDecoration(
               hint: 'Nama gedung / area kampus',
               prefixIcon: Icon(
@@ -2020,6 +2112,71 @@ class _AddReportScreenState extends State<AddReportScreen> {
               ),
             )
           : null,
+    );
+  }
+}
+
+/// Chip kelompok warna dengan lingkaran contoh warna.
+class _ColorChip extends StatelessWidget {
+  const _ColorChip({
+    super.key,
+    required this.option,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final ItemColorOption option;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final isMotif = option.id == 'motif';
+    final swatch = Container(
+      width: 16,
+      height: 16,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: isMotif ? null : Color(option.swatch),
+        gradient: isMotif
+            ? const SweepGradient(
+                colors: [
+                  Color(0xFFC62828),
+                  Color(0xFFF2C230),
+                  Color(0xFF2E7D32),
+                  Color(0xFF1E4DB7),
+                  Color(0xFFC62828),
+                ],
+              )
+            : null,
+        border: Border.all(color: const Color(0x33000000)),
+      ),
+    );
+    return Semantics(
+      selected: selected,
+      button: true,
+      label: 'Warna ${option.name}',
+      excludeSemantics: true,
+      child: ChoiceChip(
+        avatar: swatch,
+        label: Text(option.name),
+        selected: selected,
+        showCheckmark: false,
+        onSelected: onTap == null ? null : (_) => onTap!(),
+        labelStyle: TextStyle(
+          color: selected ? Colors.white : ReportColors.ink,
+          fontSize: 12,
+          fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
+        ),
+        backgroundColor: ReportColors.surface,
+        selectedColor: ReportColors.green,
+        disabledColor: ReportColors.surface,
+        side: BorderSide(
+          color: selected ? ReportColors.green : const Color(0xFFD3E0DA),
+        ),
+        shape: const StadiumBorder(),
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+      ),
     );
   }
 }
