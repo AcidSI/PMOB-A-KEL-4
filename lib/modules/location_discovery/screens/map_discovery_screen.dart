@@ -7,6 +7,7 @@ import 'package:latlong2/latlong.dart';
 import 'package:find_it/core/data/item_repository.dart';
 import 'package:find_it/core/models/item.dart';
 import 'package:find_it/core/routes/app_routes.dart';
+import 'package:find_it/main.dart';
 import 'package:find_it/modules/location_discovery/services/location_service.dart';
 import 'package:find_it/modules/location_discovery/utils/campus_locations.dart';
 import 'package:find_it/core/widgets/item_visuals.dart';
@@ -231,6 +232,13 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
     setState(() {
       _nearbyItems = nearby;
     });
+    unawaited(
+      localNotificationService.notifyNearbyReports(
+        userPosition: pos,
+        nearbyItems: nearby,
+        radiusMeters: _selectedRadiusMeters,
+      ),
+    );
   }
 
   // ─── Smooth Map Camera Animation ─────────────────────────────────────────

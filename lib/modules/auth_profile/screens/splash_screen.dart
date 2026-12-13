@@ -56,7 +56,10 @@ class _SplashScreenState extends State<SplashScreen>
   Future<void> _goNext() async {
     if (_navigated) return;
     _navigated = true;
-    final hasNotification = notificationService.hasPendingInitialMessage;
+    final hasFcmNotification = notificationService.hasPendingInitialMessage;
+    final hasLocalNotification =
+        localNotificationService.hasPendingLaunchPayload;
+    final hasNotification = hasFcmNotification || hasLocalNotification;
     final String route;
     if (hasNotification || AppSession.userId != null) {
       route = AppRoutes.home;
@@ -69,7 +72,12 @@ class _SplashScreenState extends State<SplashScreen>
     Navigator.pushReplacementNamed(context, route);
     if (hasNotification) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        notificationService.consumePendingInitialMessage();
+        if (hasFcmNotification) {
+          notificationService.consumePendingInitialMessage();
+        }
+        if (hasLocalNotification) {
+          localNotificationService.consumePendingLaunchPayload();
+        }
       });
     }
   }
