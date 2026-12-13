@@ -1,11 +1,13 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
+import 'package:find_it/core/services/api_client.dart';
 import 'package:find_it/modules/reporting/domain/report_rules.dart';
 import 'package:find_it/modules/location_discovery/utils/campus_locations.dart';
 import 'package:find_it/core/data/lost_item_database.dart';
 import 'package:find_it/core/models/item.dart';
 
-/// Gagal mengirim data ke server (dipakai untuk simulasi & penanganan error).
 class ReportSubmitException implements Exception {
   final String message;
   const ReportSubmitException(this.message);
@@ -13,10 +15,6 @@ class ReportSubmitException implements Exception {
   String toString() => message;
 }
 
-/// Sumber data laporan bersama untuk Modul 1, 2, dan 3. Saat ini berupa data
-/// di memori; nanti isi method di bawah diganti panggilan REST API tanpa
-/// mengubah layar. Daftar [items] sengaja dibagi (shared) dengan
-/// `MatchingService` agar Modul 3 selalu melihat data terbaru.
 enum ReportLifecycleAction { created, updated, deleted, closed, extended, restored }
 
 class ItemRepository {
@@ -58,7 +56,6 @@ class ItemRepository {
           fallbackSeed: lostItem.id,
         ).longitude,
       ),
-    // Sample Found items
     Item(
       id: 'found-earphone-demo',
       nameItem: 'Earphone Bluetooth',
@@ -187,7 +184,6 @@ class ItemRepository {
   void Function(Item item)? onItemPersisted;
   void Function(Item item, ReportLifecycleAction action)? onReportLifecycle;
 
-  /// Menggabungkan laporan yang tersimpan di SQLite lokal ke daftar aktif.
   void hydrateItems(Iterable<Item> persisted) {
     for (final saved in persisted) {
       final index = items.indexWhere((existing) => existing.id == saved.id);
@@ -199,7 +195,6 @@ class ItemRepository {
     }
   }
 
-  /// Untuk pengujian: paksa pengiriman berikutnya gagal (simulasi jaringan).
   bool simulateSubmitFailure = false;
 
   static String _categoryFor(String iconCategory) {
@@ -246,16 +241,27 @@ class ItemRepository {
     return DateTime(year, month, day);
   }
 
-  /// Daftar laporan untuk ditampilkan. Laporan yang dihapus (soft delete)
-  /// disembunyikan; yang kedaluwarsa hanya terlihat oleh pemiliknya.
   Future<List<Item>> fetchItems({
     bool simulateError = false,
     String? viewerId,
   }) async {
-    await Future.delayed(fetchDelay);
     if (simulateError) {
+      await Future.delayed(fetchDelay);
       throw Exception('Gagal memuat data. Periksa koneksi internet.');
     }
+    if (ApiClient.instance.isConfigured) {
+      try {
+        final remote = await ApiClient.instance.fetchReports();
+        hydrateItems(remote);
+        for (final item in remote) {
+          onItemPersisted?.call(item);
+        }
+        return visibleItemsFor(viewerId);
+      } catch (e) {
+        debugPrint('ItemRepository.fetchItems remote fallback: $e');
+      }
+    }
+    await Future.delayed(fetchDelay);
     return visibleItemsFor(viewerId);
   }
 
@@ -271,8 +277,6 @@ class ItemRepository {
         .toList();
   }
 
-  /// Laporan milik [userId] (termasuk kedaluwarsa & selesai, tanpa yang
-  /// dihapus), terbaru di atas. Dipakai layar "Laporan Saya".
   List<Item> ownedBy(String? userId) {
     refreshExpiry();
     final owned = items
@@ -302,22 +306,37 @@ class ItemRepository {
     return index;
   }
 
-  /// FR-R01: menerbitkan laporan baru (status Active, berlaku 90 hari).
-  /// Melempar [ReportSubmitException] bila gagal kirim, atau [StateError]
-  /// bila melanggar batas laporan harian.
   Future<Item> submit(Item item) async {
-    await Future<void>.delayed(submitDelay);
     if (simulateSubmitFailure) {
+      await Future<void>.delayed(submitDelay);
       simulateSubmitFailure = false;
       throw const ReportSubmitException(
         'Koneksi terputus saat mengirim laporan. Periksa internet lalu coba '
         'lagi. Isian Anda sudah disimpan sebagai draf.',
       );
     }
+    if (ApiClient.instance.isConfigured) {
+      try {
+        final created = await ApiClient.instance.createReport(item);
+        items.removeWhere((existing) => existing.id == created.id);
+        items.insert(0, created);
+        changes.value++;
+        onItemPersisted?.call(created);
+        onReportLifecycle?.call(created, ReportLifecycleAction.created);
+        return created;
+      } on ApiException catch (e) {
+        throw ReportSubmitException(e.message);
+      } catch (_) {
+        throw const ReportSubmitException(
+          'Gagal mengirim laporan ke server backend. Pastikan Cloudflare '
+          'Tunnel aktif lalu coba lagi.',
+        );
+      }
+    }
+    await Future<void>.delayed(submitDelay);
     return add(item);
   }
 
-  /// Versi sinkron dari [submit] (tanpa jeda jaringan).
   Item add(Item item) {
     final now = _clock();
     final limit = ReportRules.checkRateLimit(items, item.ownerId, now);
@@ -337,15 +356,36 @@ class ItemRepository {
     return stored;
   }
 
-  /// FR-R04: menyimpan hasil edit dan mencatat field yang berubah.
   Future<Item> saveEdit(Item edited) async {
-    await Future<void>.delayed(submitDelay);
     if (simulateSubmitFailure) {
+      await Future<void>.delayed(submitDelay);
       simulateSubmitFailure = false;
       throw const ReportSubmitException(
         'Koneksi terputus saat menyimpan perubahan. Coba lagi.',
       );
     }
+    if (ApiClient.instance.isConfigured) {
+      try {
+        final remote = await ApiClient.instance.updateReport(edited);
+        final index = items.indexWhere((entry) => entry.id == remote.id);
+        if (index != -1) {
+          items[index] = remote;
+        } else {
+          items.insert(0, remote);
+        }
+        changes.value++;
+        onItemPersisted?.call(remote);
+        onReportLifecycle?.call(remote, ReportLifecycleAction.updated);
+        return remote;
+      } on ApiException catch (e) {
+        throw ReportSubmitException(e.message);
+      } catch (_) {
+        throw const ReportSubmitException(
+          'Gagal memperbarui laporan di server backend. Coba lagi.',
+        );
+      }
+    }
+    await Future<void>.delayed(submitDelay);
     return update(edited);
   }
 
@@ -369,7 +409,6 @@ class ItemRepository {
     final now = _clock();
     final changed = ReportRules.changedFields(current, edited);
     final stored = edited.copyWith(
-      // Status bisa saja diubah Modul 3 selama form edit terbuka.
       status: current.status,
       updatedAt: now,
       editHistory: changed.isEmpty
@@ -382,12 +421,8 @@ class ItemRepository {
     return stored;
   }
 
-  /// Naik setiap kali laporan berubah di luar layar yang sedang terbuka
-  /// (mis. hapus yang diurungkan dari snackbar), agar daftar di Beranda dan
-  /// Laporan Saya ikut memuat ulang.
   final ValueNotifier<int> changes = ValueNotifier<int>(0);
 
-  /// Membatalkan [softDelete]: laporan kembali ke [previousStatus].
   Item restore(
     String id, {
     required String? userId,
@@ -410,7 +445,6 @@ class ItemRepository {
     return restored;
   }
 
-  /// FR-R05: soft delete (status Removed). Ditolak selama verifikasi klaim.
   void softDelete(String id, {required String? userId}) {
     final index = _indexOf(id);
     final current = items[index];
@@ -422,8 +456,6 @@ class ItemRepository {
         'Laporan tidak dapat dihapus karena sedang dalam verifikasi klaim.',
       );
     }
-    // copyWith, bukan mengubah objek lama, agar setiap perubahan status
-    // menghasilkan objek baru yang mudah disimpan/disinkronkan nanti.
     final deleted = current.copyWith(
       status: ReportStatus.removed,
       updatedAt: _clock(),
@@ -431,9 +463,15 @@ class ItemRepository {
     items[index] = deleted;
     onItemPersisted?.call(deleted);
     onReportLifecycle?.call(deleted, ReportLifecycleAction.deleted);
+    if (ApiClient.instance.isConfigured) {
+      unawaited(
+        ApiClient.instance.deleteReport(id).catchError((Object e) {
+          debugPrint('ItemRepository.softDelete remote failed: $e');
+        }),
+      );
+    }
   }
 
-  /// Pemilik menutup laporan, mis. barang sudah ketemu sendiri.
   Item close(String id, {required String? userId, required String reason}) {
     final index = _indexOf(id);
     final current = items[index];
@@ -451,7 +489,6 @@ class ItemRepository {
     return closed;
   }
 
-  /// FR-R10: memperpanjang masa berlaku 90 hari dan mengaktifkan kembali.
   Item extend(String id, {required String? userId}) {
     final index = _indexOf(id);
     final current = items[index];
@@ -470,8 +507,6 @@ class ItemRepository {
     return extended;
   }
 
-  /// FR-R10: laporan Active yang lewat masa berlaku menjadi Expired.
-  /// Dipanggil setiap daftar dimuat; nanti dikerjakan job terjadwal server.
   void refreshExpiry() {
     final now = _clock();
     for (var i = 0; i < items.length; i++) {

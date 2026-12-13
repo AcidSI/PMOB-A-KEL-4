@@ -13,8 +13,6 @@ import 'package:find_it/modules/reporting/widgets/report_actions.dart';
 import 'package:find_it/modules/reporting/widgets/report_components.dart';
 import 'package:find_it/modules/reporting/widgets/report_theme.dart';
 
-/// "Laporan Saya": semua laporan milik pengguna, dikelompokkan per status,
-/// beserta pengingat masa berlaku dan draf (FR-R03, FR-R06, FR-R10).
 class MyReportsScreen extends StatefulWidget {
   final ItemRepository? repository;
   const MyReportsScreen({super.key, this.repository});
@@ -65,7 +63,6 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
     super.dispose();
   }
 
-  /// Mis. hapus yang diurungkan lewat snackbar.
   void _onRepositoryChanged() {
     if (mounted) _reload();
   }
@@ -75,8 +72,6 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
     AppData.reportNotifications.checkExpiry(items, _userId);
     setState(() {
       _items = items;
-      // Pengingat disimpan per perangkat; tampilkan hanya yang terkait
-      // laporan milik pengguna ini (atau tanpa laporan, mis. gagal kirim).
       final ownIds = {for (final item in items) item.id};
       _notices = [
         for (final notice in AppData.reportNotifications.unread)
@@ -89,8 +84,6 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
       ];
     });
   }
-
-  // ------------------------------------------------------------ Navigasi
 
   Future<void> _open(Item item) async {
     await Navigator.pushNamed<String>(
@@ -137,14 +130,11 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
   }
 
   void _dismissNotices() {
-    // Hanya pengingat milik pengguna ini yang ditandai dibaca.
     for (final notice in _notices) {
       notice.read = true;
     }
     setState(() => _notices = const []);
   }
-
-  // --------------------------------------------------------------- Build
 
   @override
   Widget build(BuildContext context) {
@@ -229,7 +219,6 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
     );
   }
 
-  /// Aksi cepat sesuai status laporan.
   List<_CardAction> _cardActions(Item item) {
     final now = DateTime.now();
     switch (item.status) {
@@ -328,8 +317,6 @@ class _MyReportsScreenState extends State<MyReportsScreen> {
     await _create(isFound);
   }
 }
-
-// ======================================================= Widget privat
 
 class _CardAction {
   final String label;

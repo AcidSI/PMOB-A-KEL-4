@@ -9,7 +9,6 @@ import 'package:find_it/modules/location_discovery/services/nominatim_service.da
 import 'package:find_it/modules/location_discovery/services/overpass_service.dart';
 import 'package:find_it/modules/location_discovery/utils/campus_locations.dart';
 
-/// Hasil pemilihan lokasi kampus dari Peta Interaktif
 class CampusLocationResult {
   final String locationName;
   final double latitude;
@@ -24,13 +23,6 @@ class CampusLocationResult {
   });
 }
 
-/// Layar Pemilih Lokasi Interaktif Kampus Unand ala Google Maps (FR-L01)
-/// Fitur:
-/// - Peta OpenStreetMap bersih tanpa label manual tambahan
-/// - Pencarian gedung/lokasi via OpenStreetMap Nominatim API (dibatasi khusus wilayah Unand)
-/// - Deteksi otomatis nama gedung/area via Nominatim Reverse Geocoding saat pin digeser di area Unand
-/// - Peta tetap bebas digeser secara manual ke luar kawasan Unand
-/// - Tombol GPS "Lokasi Saya" untuk langsung menyorot posisi pengguna
 class CampusLocationPickerScreen extends StatefulWidget {
   final LatLng? initialCenter;
   final String? initialLocationName;
@@ -82,6 +74,7 @@ class _CampusLocationPickerScreenState extends State<CampusLocationPickerScreen>
             ? CampusLocations.getCoordinates(widget.initialLocationName)
             : CampusLocations.unandCenter);
 
+    unawaited(_overpassService.getUnandBuildings());
     _updateDetectedLocation(_currentCenter);
   }
 
@@ -113,26 +106,39 @@ class _CampusLocationPickerScreenState extends State<CampusLocationPickerScreen>
       _isReverseGeocoding = true;
     });
 
-    // 1. Cek poligon gedung/fasilitas tepat di bawah pin via Overpass API
-    final overpassBuilding = await _overpassService.findBuildingAt(center);
-    if (!mounted || reqId != _reverseRequestId) return;
-
-    if (overpassBuilding != null) {
-      setState(() {
-        _isReverseGeocoding = false;
-        _detectedBuilding = overpassBuilding.name;
-      });
-      return;
+    if (_overpassService.hasCache) {
+      final overpassBuilding = await _overpassService.findBuildingAt(center);
+      if (!mounted || reqId != _reverseRequestId) return;
+      if (overpassBuilding != null) {
+        setState(() {
+          _isReverseGeocoding = false;
+          _detectedBuilding = overpassBuilding.name;
+        });
+        return;
+      }
     }
 
-    // 2. Fallback ke Nominatim Reverse Geocoding (mis. jalan/area terbuka)
     final place = await _nominatimService.reverseInUnand(center);
     if (!mounted || reqId != _reverseRequestId) return;
+
+    String? resolvedName = place?.name;
+    final isGeneric = resolvedName == null ||
+        resolvedName.toLowerCase() == 'universitas andalas' ||
+        resolvedName.toLowerCase().startsWith('jalan ') ||
+        resolvedName.toLowerCase() == 'limau manis' ||
+        resolvedName.toLowerCase() == 'batu busuak';
+
+    if (isGeneric) {
+      final nearest = CampusLocations.getNearestLandmarkDetails(center);
+      if (nearest.distanceMeters <= 95) {
+        resolvedName = nearest.name;
+      }
+    }
 
     setState(() {
       _isReverseGeocoding = false;
       _detectedBuilding =
-          place?.name ?? CampusLocations.getNearestLandmark(center);
+          resolvedName ?? CampusLocations.getNearestLandmark(center);
     });
   }
 
@@ -142,7 +148,7 @@ class _CampusLocationPickerScreenState extends State<CampusLocationPickerScreen>
     }
 
     _moveDebounceTimer?.cancel();
-    _moveDebounceTimer = Timer(const Duration(milliseconds: 500), () {
+    _moveDebounceTimer = Timer(const Duration(milliseconds: 280), () {
       if (mounted) {
         setState(() => _isMapMoving = false);
         _updateDetectedLocation(camera.center);
@@ -258,7 +264,6 @@ class _CampusLocationPickerScreenState extends State<CampusLocationPickerScreen>
       resizeToAvoidBottomInset: false,
       body: Stack(
         children: [
-          // 1. Interactive Campus Map (OpenStreetMap bersih tanpa label tambahan)
           FlutterMap(
             mapController: _mapController,
             options: MapOptions(
@@ -277,7 +282,6 @@ class _CampusLocationPickerScreenState extends State<CampusLocationPickerScreen>
             ],
           ),
 
-          // 2. Google Maps-style Center Pin
           Center(
             child: Padding(
               padding: const EdgeInsets.only(bottom: 38),
@@ -321,7 +325,6 @@ class _CampusLocationPickerScreenState extends State<CampusLocationPickerScreen>
             ),
           ),
 
-          // Pin Ground Target Dot
           Center(
             child: Container(
               width: 8,
@@ -339,7 +342,6 @@ class _CampusLocationPickerScreenState extends State<CampusLocationPickerScreen>
             ),
           ),
 
-          // 3. Top Floating Search Bar (Nominatim API khusus Universitas Andalas)
           SafeArea(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
@@ -413,7 +415,6 @@ class _CampusLocationPickerScreenState extends State<CampusLocationPickerScreen>
                     ],
                   ),
 
-                  // Search Suggestions / Rejection Overlay
                   if (_showSearchOverlay)
                     Container(
                       margin: const EdgeInsets.only(top: 8, left: 48),
@@ -527,7 +528,6 @@ class _CampusLocationPickerScreenState extends State<CampusLocationPickerScreen>
             ),
           ),
 
-          // 4. Floating Action Buttons (GPS & Center Campus)
           Positioned(
             right: 16,
             bottom: 220,
@@ -566,7 +566,6 @@ class _CampusLocationPickerScreenState extends State<CampusLocationPickerScreen>
             ),
           ),
 
-          // 5. Bottom Location Confirmation Sheet (Google Maps Style)
           Positioned(
             left: 0,
             right: 0,
@@ -646,7 +645,6 @@ class _CampusLocationPickerScreenState extends State<CampusLocationPickerScreen>
                     ),
                     const SizedBox(height: 10),
 
-                    // Status Area & Koordinat GPS
                     Row(
                       children: [
                         Container(
@@ -684,7 +682,6 @@ class _CampusLocationPickerScreenState extends State<CampusLocationPickerScreen>
 
                     const SizedBox(height: 16),
 
-                    // Primary Confirmation Button
                     SizedBox(
                       width: double.infinity,
                       height: 48,

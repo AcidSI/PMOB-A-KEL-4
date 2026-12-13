@@ -51,7 +51,6 @@ void main() {
     }
     expect(caught is ReportSubmitException, isTrue);
     expect(repo.items, isEmpty);
-    // Percobaan berikutnya berhasil.
     await repo.submit(_newReport('1'));
     expect(repo.items, hasLength(1));
   });
@@ -75,12 +74,11 @@ void main() {
 
   test('field inti terkunci saat verifikasi klaim', () {
     final stored = repo.add(_newReport('1'));
-    stored.status = ReportStatus.inVerification; // diubah Modul 3
+    stored.status = ReportStatus.inVerification;
     expect(
       () => repo.update(stored.copyWith(category: 'Elektronik')),
       throwsStateError,
     );
-    // Field non-inti tetap boleh.
     final ok = repo.update(stored.copyWith(description: 'baru'));
     expect(ok.status, equals(ReportStatus.inVerification));
   });

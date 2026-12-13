@@ -2,12 +2,6 @@ import 'dart:typed_data';
 
 import 'package:find_it/core/models/item.dart';
 
-/// Isian form laporan yang belum terkirim (NFR-06: isian tidak hilang saat
-/// koneksi putus atau pengguna keluar dari form).
-///
-/// Disimpan di memori selama aplikasi berjalan. Untuk bertahan setelah
-/// aplikasi ditutup, ganti isi [ReportDraftStore] dengan penyimpanan lokal
-/// (mis. `shared_preferences`/sqflite) tanpa mengubah form.
 class ReportDraft {
   final bool isFound;
   final String name;
@@ -20,7 +14,6 @@ class ReportDraft {
   final String secretDetail;
   final String keepingNote;
 
-  /// Penemu memilih "Tidak ada ciri yang bisa dirahasiakan".
   final bool noSecretDetail;
   final ItemKeeping? keeping;
   final double? latitude;
@@ -29,8 +22,6 @@ class ReportDraft {
   final DateTime eventStart;
   final DateTime? eventEnd;
 
-  /// Hanya foto galeri yang ikut disimpan. Foto kamera Found tidak disimpan
-  /// karena harus segar (FR-R11: ≤ 30 menit).
   final List<Uint8List> galleryPhotos;
   final DateTime savedAt;
 

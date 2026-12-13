@@ -68,7 +68,7 @@ void main() {
         location: 'Pasar Baru',
         isFound: false,
         category: 'Aksesori',
-        latitude: -0.92500, // ~1.5 km away
+        latitude: -0.92500,
         longitude: 100.43000,
       );
 
@@ -116,12 +116,10 @@ void main() {
       final token = 'tas';
       final regex = RegExp(r'\b' + RegExp.escape(token), caseSensitive: false);
 
-      // Should match:
       expect(regex.hasMatch('Tas Ransel'), isTrue);
       expect(regex.hasMatch('tas selempang hitam'), isTrue);
       expect(regex.hasMatch('Tas & Ransel'), isTrue);
 
-      // MUST NOT match words ending with tas or having tas in the middle:
       expect(regex.hasMatch('Universitas Andalas'), isFalse);
       expect(regex.hasMatch('Kantin Fakultas Teknik'), isFalse);
       expect(regex.hasMatch('Tumbler berwarna hijau di Perpustakaan Universitas'), isFalse);
@@ -146,9 +144,7 @@ void main() {
       expect(NominatimService.isWithinUnandArea(CampusLocations.unandCenter), isTrue);
       expect(NominatimService.isWithinUnandArea(const LatLng(-0.91462, 100.45981)), isTrue);
 
-      // Titik di luar kampus Unand (mis. pusat kota Padang)
       expect(NominatimService.isWithinUnandArea(const LatLng(-0.9471, 100.4172)), isFalse);
-      // Titik jauh di luar Padang
       expect(NominatimService.isWithinUnandArea(const LatLng(-6.2088, 106.8456)), isFalse);
     });
 

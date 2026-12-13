@@ -2,7 +2,6 @@
 
 import 'package:find_it/core/models/item.dart' as map;
 
-// Artwork dan badge status dipakai konsisten di kartu serta halaman detail.
 class LegacyItemArtwork extends StatelessWidget {
   final map.Item item;
   final double size;
@@ -71,4 +70,3 @@ Color legacyReportStatusColor(map.ReportStatus status) {
     map.ReportStatus.removed => const Color(0xFFB3261E),
   };
 }
-

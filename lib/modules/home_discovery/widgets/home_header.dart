@@ -7,9 +7,6 @@ import 'package:find_it/modules/auth_profile/widgets/user_avatar.dart';
 
 import 'package:find_it/modules/reporting/widgets/report_theme.dart';
 
-/// Header hijau Beranda: sapaan, lokasi kampus, tombol notifikasi, dan
-/// kolom pencarian. Ikut bergulir bersama isi halaman. Lengkungan bawahnya
-/// dibuat oleh [HomeHeaderOverlap] agar kartu aksi cepat bisa menumpang.
 class HomeHeader extends StatelessWidget {
   const HomeHeader({
     super.key,
@@ -27,10 +24,8 @@ class HomeHeader extends StatelessWidget {
     this.onAvatarTap,
   });
 
-  /// Foto profil; null = inisial.
   final Uint8List? avatar;
 
-  /// Membuka halaman Profil.
   final VoidCallback? onAvatarTap;
 
   final String greeting;
@@ -40,10 +35,8 @@ class HomeHeader extends StatelessWidget {
   final TextEditingController searchController;
   final ValueChanged<String> onSearchChanged;
   final VoidCallback onNotificationsTap;
-  /// Membuka panel filter (lokasi & waktu kejadian).
   final VoidCallback onFilterTap;
 
-  /// Jumlah filter panel yang aktif, ditampilkan sebagai lencana.
   final int activeFilterCount;
   final String campusLabel;
 
@@ -187,7 +180,6 @@ class _SearchField extends StatelessWidget {
                 controller: controller,
                 onChanged: onChanged,
                 textInputAction: TextInputAction.search,
-                // Enter / tombol cari & ketuk di luar: tutup keyboard.
                 onSubmitted: (_) => FocusScope.of(context).unfocus(),
                 onTapOutside: (_) => FocusScope.of(context).unfocus(),
                 inputFormatters: [LengthLimitingTextInputFormatter(60)],
@@ -199,7 +191,6 @@ class _SearchField extends StatelessWidget {
                 ),
               ),
             ),
-            // Tombol hapus teks muncul hanya saat ada isian.
             ValueListenableBuilder<TextEditingValue>(
               valueListenable: controller,
               builder: (context, value, _) => value.text.isEmpty
@@ -245,9 +236,6 @@ class _SearchField extends StatelessWidget {
   }
 }
 
-/// Kelanjutan header: pita hijau berlengkung di BELAKANG [child], sehingga
-/// [child] (kartu aksi cepat) tampak menumpang di tepi bawah header tanpa
-/// tertutup. Semuanya satu widget, jadi urutan gambarnya pasti benar.
 class HomeHeaderOverlap extends StatelessWidget {
   const HomeHeaderOverlap({
     super.key,

@@ -4,18 +4,13 @@ import 'package:find_it/modules/home_discovery/domain/home_feed.dart';
 import 'package:find_it/modules/location_discovery/utils/campus_locations.dart';
 import 'package:find_it/modules/reporting/widgets/report_theme.dart';
 
-// HomeFilters kini ada di domain/home_feed.dart; diekspor ulang agar impor
-// lama tetap berfungsi.
 export 'package:find_it/modules/home_discovery/domain/home_feed.dart'
     show HomeFilters;
 
-/// Panel bawah untuk mengatur [HomeFilters]. Mengembalikan filter baru, atau
-/// null bila ditutup tanpa menerapkan.
 Future<HomeFilters?> showHomeFilterSheet(
   BuildContext context,
   HomeFilters current,
 ) {
-  // Salinan, agar daftar landmark asli tidak ikut terurut/berubah.
   final landmarks = [...CampusLocations.landmarkNames]..sort();
   var landmark = current.landmark;
   var withinDays = current.withinDays;

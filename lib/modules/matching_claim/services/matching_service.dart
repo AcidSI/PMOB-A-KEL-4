@@ -1,7 +1,9 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 
+import 'package:find_it/core/services/api_client.dart';
 import 'package:find_it/modules/matching_claim/models/claim.dart';
 import 'package:find_it/core/models/item.dart';
 import 'package:find_it/modules/matching_claim/models/match.dart';
@@ -46,11 +48,8 @@ class MatchingService {
   final Map<String, MatchStatus> _persistedMatchStates = {};
   int _nextId = 0;
 
-  /// Berubah setiap kali ada pesan chat baru (termasuk balasan dari bilah
-  /// notifikasi luar aplikasi), agar layar Chat terbarui otomatis.
   final ValueNotifier<int> chatChanges = ValueNotifier<int>(0);
 
-  /// Riwayat pesan bersifat append-only (tidak dapat dihapus/diubah).
   List<ClaimComment> get comments => List.unmodifiable(_comments);
 
   void Function(Claim claim)? onClaimPersisted;
@@ -67,7 +66,6 @@ class MatchingService {
   })? onChatMessageCreated;
   void Function(UserAbuseReport report)? onAbuseReportPersisted;
 
-  /// Memuat klaim, komentar, laporan pelanggaran, dan status kecocokan dari SQLite.
   void hydrateState({
     Iterable<Claim> savedClaims = const [],
     Iterable<ClaimComment> savedComments = const [],
@@ -99,6 +97,61 @@ class MatchingService {
     }
     _nextId = maxSeq;
     chatChanges.value++;
+  }
+
+  Future<void> syncFromServer() async {
+    if (!ApiClient.instance.isConfigured) return;
+    try {
+      final remoteMatches = await ApiClient.instance.fetchMatches();
+      if (remoteMatches.isNotEmpty) {
+        for (final rm in remoteMatches) {
+          final idx = matches.indexWhere((m) => m.id == rm.id);
+          if (idx != -1) {
+            matches[idx] = rm;
+          } else {
+            matches.add(rm);
+          }
+        }
+      }
+      final remoteClaims = await ApiClient.instance.fetchClaims();
+      for (final rc in remoteClaims) {
+        final idx = claims.indexWhere((c) => c.id == rc.id);
+        if (idx != -1) {
+          claims[idx] = rc;
+        } else {
+          claims.add(rc);
+        }
+        onClaimPersisted?.call(rc);
+        if (rc.status == ClaimStatus.approved ||
+            rc.status == ClaimStatus.rejected) {
+          await syncCommentsFromServer(rc.id);
+        }
+      }
+      chatChanges.value++;
+    } catch (e) {
+      debugPrint('MatchingService.syncFromServer skipped: $e');
+    }
+  }
+
+  Future<void> syncCommentsFromServer(String claimId) async {
+    if (!ApiClient.instance.isConfigured) return;
+    try {
+      final remoteComments = await ApiClient.instance.fetchComments(claimId);
+      var changed = false;
+      for (final rc in remoteComments) {
+        final exists = _comments.any((c) => c.id == rc.id);
+        if (!exists) {
+          _comments.add(rc);
+          onCommentPersisted?.call(rc);
+          changed = true;
+        }
+      }
+      if (changed) {
+        chatChanges.value++;
+      }
+    } catch (e) {
+      debugPrint('MatchingService.syncCommentsFromServer skipped: $e');
+    }
   }
 
   List<ItemMatch> get visibleMatches =>
@@ -352,15 +405,29 @@ class MatchingService {
       currentTime,
       matchId: match.id,
     );
+    if (ApiClient.instance.isConfigured) {
+      unawaited(
+        ApiClient.instance
+            .createClaim(
+              matchId: matchId,
+              answers: answers.trim(),
+              reason: reason.trim(),
+              evidence: evidence.trim(),
+            )
+            .then((remote) {
+              final idx = claims.indexWhere((c) => c.id == claim.id);
+              if (idx != -1) claims[idx] = remote;
+              onClaimPersisted?.call(remote);
+              chatChanges.value++;
+            })
+            .catchError((Object e) {
+              debugPrint('MatchingService.submitClaim remote failed: $e');
+            }),
+      );
+    }
     return claim;
   }
 
-  /// Mengirim pesan chat serah terima di dalam aplikasi.
-  ///
-  /// Aturan keamanan anti-pemerasan:
-  /// 1. Hanya terbuka SETELAH penemu menyetujui verifikasi klaim (`approved`).
-  /// 2. Hanya penemu & pemilik kehilangan yang terlibat yang dapat mengirim.
-  /// 3. Riwayat percakapan bersifat append-only (tidak dapat diubah/dihapus).
   ClaimComment addComment({
     required String claimId,
     required String senderId,
@@ -399,6 +466,22 @@ class MatchingService {
     chatChanges.value++;
     onCommentPersisted?.call(comment);
 
+    if (ApiClient.instance.isConfigured) {
+      unawaited(
+        ApiClient.instance
+            .sendComment(claimId, comment.message)
+            .then((remote) {
+              final idx = _comments.indexWhere((c) => c.id == comment.id);
+              if (idx != -1) _comments[idx] = remote;
+              onCommentPersisted?.call(remote);
+              chatChanges.value++;
+            })
+            .catchError((Object e) {
+              debugPrint('MatchingService.addComment remote failed: $e');
+            }),
+      );
+    }
+
     final recipientId =
         senderId == claim.claimantId ? found.ownerId : claim.claimantId;
     if (recipientId != null && recipientId.isNotEmpty) {
@@ -424,7 +507,6 @@ class MatchingService {
     return comment;
   }
 
-  /// Melaporkan indikasi pemerasan atau penyalahgunaan pengguna pada klaim.
   UserAbuseReport reportAbuse({
     required String claimId,
     required String reporterId,
@@ -468,6 +550,15 @@ class MatchingService {
     );
     abuseReports.insert(0, report);
     onAbuseReportPersisted?.call(report);
+    if (ApiClient.instance.isConfigured) {
+      unawaited(
+        ApiClient.instance
+            .reportAbuse(claimId, reason: reason, note: note.trim())
+            .catchError((Object e) {
+              debugPrint('MatchingService.reportAbuse remote failed: $e');
+            }),
+      );
+    }
     return report;
   }
 
@@ -532,6 +623,15 @@ class MatchingService {
         matchId: claim.matchId,
       );
     }
+    if (ApiClient.instance.isConfigured) {
+      unawaited(
+        ApiClient.instance.decideClaim(claimId, approve: approve).catchError((
+          Object e,
+        ) {
+          debugPrint('MatchingService.decideClaim remote failed: $e');
+        }),
+      );
+    }
   }
 
   void cancelClaim({
@@ -557,6 +657,13 @@ class MatchingService {
       onMatchStatePersisted?.call(match.id, MatchStatus.viewed);
     }
     onClaimPersisted?.call(claim);
+    if (ApiClient.instance.isConfigured) {
+      unawaited(
+        ApiClient.instance.confirmResolution(claimId).catchError((Object e) {
+          debugPrint('MatchingService.confirmResolution remote failed: $e');
+        }),
+      );
+    }
   }
 
   void confirmResolution({
@@ -605,12 +712,15 @@ class MatchingService {
       );
     }
     onClaimPersisted?.call(claim);
+    if (ApiClient.instance.isConfigured) {
+      unawaited(
+        ApiClient.instance.confirmResolution(claimId).catchError((Object e) {
+          debugPrint('MatchingService.confirmResolution remote failed: $e');
+        }),
+      );
+    }
   }
 
-  /// Membatalkan persetujuan klaim jika penemu merasa tertipu sebelum serah
-  /// terima selesai (`resolved`). Laporan dikembalikan ke `active` agar pemilik
-  /// asli lain tetap dapat mengajukan klaim, sementara riwayat chat tetap
-  /// tersimpan permanen sebagai bukti pelaporan.
   UserAbuseReport revokeApprovedClaim({
     required String claimId,
     required String ownerId,
@@ -675,6 +785,15 @@ class MatchingService {
     );
     abuseReports.insert(0, abuseReport);
     onAbuseReportPersisted?.call(abuseReport);
+    if (ApiClient.instance.isConfigured) {
+      unawaited(
+        ApiClient.instance
+            .revokeClaim(claimId, reason: cleanReason)
+            .catchError((Object e) {
+              debugPrint('MatchingService.revokeApprovedClaim remote failed: $e');
+            }),
+      );
+    }
 
     _addNotification(
       claim.claimantId,

@@ -24,8 +24,6 @@ const String _chatReplyPortName = 'findit_chat_reply_port';
 const String _replyChatActionId = 'reply_chat';
 const String _openChatActionId = 'open_chat';
 
-/// Handler top-level untuk aksi balasan langsung (`RemoteInput`) pada bilah
-/// notifikasi Android ketika aplikasi berada di latar belakang atau tertutup.
 @pragma('vm:entry-point')
 Future<void> localNotificationBackgroundHandler(
   NotificationResponse response,
@@ -41,8 +39,6 @@ Future<void> localNotificationBackgroundHandler(
     final itemName = map['itemName'] as String? ?? 'Barang Terverifikasi';
     if (claimId == null || claimId.isEmpty) return;
 
-    // 1. Bila isolate utama masih aktif di background, teruskan ke sana agar
-    //    MatchingService & UI langsung terbarui.
     final mainPort = IsolateNameServer.lookupPortByName(_chatReplyPortName);
     if (mainPort != null) {
       mainPort.send({
@@ -54,8 +50,6 @@ Future<void> localNotificationBackgroundHandler(
       return;
     }
 
-    // 2. Bila aplikasi sudah tertutup (terminated), simpan langsung ke SQLite
-    //    setelah memastikan klaim berstatus Disetujui (approved).
     WidgetsFlutterBinding.ensureInitialized();
     final db = LocalDatabase.instance;
     await db.init();
@@ -85,7 +79,6 @@ Future<void> localNotificationBackgroundHandler(
     );
     await db.saveComment(comment);
 
-    // Perbarui notifikasi agar indikator loading RemoteInput Android selesai.
     final plugin = FlutterLocalNotificationsPlugin();
     await plugin.show(
       id: response.id ?? LocalNotificationService.notificationIdForClaim(claimId),
@@ -110,8 +103,6 @@ Future<void> localNotificationBackgroundHandler(
   }
 }
 
-/// Layanan notifikasi sistem lokal Android (`flutter_local_notifications`)
-/// untuk Modul 1, Modul 2, Modul 3, serta Direct Reply Chat Terverifikasi.
 class LocalNotificationService implements LocalNotificationGateway {
   LocalNotificationService(this.navigatorKey);
 
@@ -340,8 +331,6 @@ class LocalNotificationService implements LocalNotificationGateway {
     _handlePayload(payload);
   }
 
-  // ------------------------------------------------ Modul 1 (FR-R06)
-
   @override
   Future<void> show(ReportNotice notice) async {
     final payloadMap = <String, Object>{
@@ -421,8 +410,6 @@ class LocalNotificationService implements LocalNotificationGateway {
     }
   }
 
-  // ------------------------------------------------ Modul 2 (FR-L06)
-
   void updateUserLocationContext(LatLng position, {double? radiusMeters}) {
     _lastKnownUserLocation = position;
     if (radiusMeters != null) _activeRadiusMeters = radiusMeters;
@@ -494,8 +481,6 @@ class LocalNotificationService implements LocalNotificationGateway {
     );
   }
 
-  // ------------------------------------------------ Modul 3 & Verified Chat
-
   Future<void> notifyMatchingEvent(
     ModuleNotification notice, {
     String? matchId,
@@ -514,8 +499,6 @@ class LocalNotificationService implements LocalNotificationGateway {
     );
   }
 
-  /// Menampilkan notifikasi chat terverifikasi lengkap dengan tombol "Balas"
-  /// langsung dari bilah notifikasi Android (hanya untuk klaim `approved`).
   Future<void> showVerifiedChatNotification({
     required String claimId,
     required String itemName,
@@ -557,8 +540,6 @@ class LocalNotificationService implements LocalNotificationGateway {
       debugPrint('Gagal menampilkan notifikasi chat: $e');
     }
   }
-
-  // ------------------------------------------------ Internal Helpers
 
   Future<void> _dispatch({
     required String title,

@@ -3,8 +3,6 @@ import 'package:flutter/services.dart';
 
 import 'package:find_it/core/models/item.dart';
 
-/// Membuka foto laporan di layar penuh. Tidak melakukan apa-apa bila
-/// laporan tidak punya foto maupun gambar aset.
 Future<void> openPhotoViewer(
   BuildContext context, {
   required Item item,
@@ -32,8 +30,6 @@ Future<void> openPhotoViewer(
   );
 }
 
-/// Galeri foto layar penuh: geser antarfoto, cubit atau ketuk dua kali
-/// untuk memperbesar.
 class PhotoViewerScreen extends StatefulWidget {
   const PhotoViewerScreen({
     super.key,
@@ -57,8 +53,6 @@ class _PhotoViewerScreenState extends State<PhotoViewerScreen> {
   late final List<TransformationController> _transforms;
   late int _index;
 
-  /// Selama foto diperbesar, geser dipakai untuk menggeser foto, bukan
-  /// untuk pindah halaman.
   bool _zoomed = false;
   TapDownDetails? _doubleTapDetails;
 
@@ -95,7 +89,6 @@ class _PhotoViewerScreenState extends State<PhotoViewerScreen> {
       return;
     }
     final position = _doubleTapDetails?.localPosition ?? Offset.zero;
-    // Perbesar dengan titik yang diketuk tetap di tempatnya.
     controller.value =
         Matrix4.diagonal3Values(_doubleTapScale, _doubleTapScale, 1)
           ..setTranslationRaw(
@@ -107,7 +100,6 @@ class _PhotoViewerScreenState extends State<PhotoViewerScreen> {
   }
 
   void _onPageChanged(int index) {
-    // Foto sebelumnya dikembalikan ke ukuran normal.
     _transforms[_index].value = Matrix4.identity();
     setState(() {
       _index = index;

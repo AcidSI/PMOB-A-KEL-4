@@ -10,25 +10,19 @@ import 'package:find_it/core/models/item.dart';
 import 'package:find_it/core/services/app_session.dart';
 import 'package:find_it/modules/reporting/widgets/report_theme.dart';
 
-/// Hasil aksi pemilik atas laporan.
 sealed class ReportActionResult {
   const ReportActionResult();
 }
 
-/// Laporan berubah (diperpanjang/ditutup).
 class ReportUpdated extends ReportActionResult {
   final Item item;
   const ReportUpdated(this.item);
 }
 
-/// Laporan dihapus (soft delete).
 class ReportDeleted extends ReportActionResult {
   const ReportDeleted();
 }
 
-/// Aksi pemilik (perpanjang, tutup, hapus) beserta dialog konfirmasinya.
-/// Dipakai oleh layar Detail dan Laporan Saya agar perilakunya sama.
-/// Setiap aksi yang berhasil memicu ulang matching Modul 3.
 class ReportActions {
   ReportActions({ItemRepository? repository})
     : _repository = repository ?? AppData.repository;
@@ -56,7 +50,6 @@ class ReportActions {
     }
   }
 
-  /// FR-R10: perpanjang 90 hari.
   ReportActionResult? extend(BuildContext context, Item item) {
     return _run(
       context,
@@ -66,9 +59,6 @@ class ReportActions {
     );
   }
 
-  /// Tutup laporan dengan alasan (barang ketemu sendiri, dll.).
-  /// Alasan "dititipkan" bukan penutupan: barang masih menunggu pemiliknya,
-  /// jadi laporan tetap aktif dan hanya keberadaannya yang diperbarui.
   static const _handedToPost = 'Barang saya titipkan ke pos satpam / TU';
 
   Future<ReportActionResult?> close(BuildContext context, Item item) async {
@@ -146,8 +136,6 @@ class ReportActions {
     );
   }
 
-  /// Alasan bebas saat pengguna memilih "Lainnya".
-  /// Perbarui keberadaan barang menjadi "dititipkan" tanpa menutup laporan.
   Future<ReportActionResult?> _markHandedToPost(
     BuildContext context,
     Item item,
@@ -176,7 +164,6 @@ class ReportActions {
     );
   }
 
-  /// Dialog isian satu baris dengan validasi.
   Future<String?> _askText(
     BuildContext context, {
     required String title,
@@ -266,7 +253,6 @@ class ReportActions {
     return result;
   }
 
-  /// FR-R05: hapus (soft delete) setelah konfirmasi.
   Future<ReportActionResult?> delete(BuildContext context, Item item) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -299,9 +285,6 @@ class ReportActions {
       return null;
     }
     AppData.matchingService.refreshMatches();
-    // Snackbar ada di ScaffoldMessenger aplikasi, jadi tetap tampil walau
-    // layar Detail sudah ditutup. Daftar yang terbuka memuat ulang lewat
-    // [ItemRepository.changes].
     const undoWindow = Duration(seconds: 6);
     final snackBar = AppSnack.show(
       context,
@@ -318,13 +301,9 @@ class ReportActions {
           );
           AppData.matchingService.refreshMatches();
         } on StateError {
-          // Laporan sudah berubah di tempat lain; abaikan.
         }
       },
     );
-    // Flutter terbaru tidak menutup sendiri snackbar yang punya tombol aksi,
-    // jadi ditutup manual setelah [undoWindow] — hanya bila masih tampil,
-    // agar tidak menutup snackbar lain yang muncul sesudahnya.
     var isClosed = false;
     snackBar.closed.then((_) => isClosed = true);
     Timer(undoWindow, () {

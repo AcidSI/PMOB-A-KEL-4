@@ -1,15 +1,16 @@
+import 'dart:math';
 import 'dart:typed_data';
 
+import 'package:find_it/core/services/api_client.dart';
 import 'package:find_it/modules/auth_profile/domain/auth_rules.dart';
 import 'package:find_it/modules/auth_profile/models/user_account.dart';
 
-/// Kode kesalahan autentikasi, agar layar bisa menaruh pesan di field
-/// yang tepat.
 enum AuthErrorCode {
   invalidInput,
   emailTaken,
   campusIdTaken,
   invalidCredentials,
+  emailNotVerified,
   locked,
   wrongPassword,
   cooldown,
@@ -22,29 +23,17 @@ class AuthException implements Exception {
   final AuthErrorCode code;
   final String message;
 
-  /// Nama field yang bermasalah: `email`, `campusId`, `password`,
-  /// `currentPassword`, `name`. Null = pesan umum.
   final String? field;
 
-  /// Untuk [AuthErrorCode.locked] dan [AuthErrorCode.cooldown].
   final Duration? retryAfter;
 
   @override
   String toString() => 'AuthException($code): $message';
 }
 
-/// Penyimpanan akun & proses autentikasi.
-///
-/// SAAT INI TIRUAN DI MEMORI (hilang saat aplikasi ditutup) untuk
-/// prototipe. Saat backend (mis. Firebase Auth / REST) siap, buat kelas
-/// lain dengan method yang sama; layar tidak perlu diubah.
-/// Catatan keamanan: kata sandi di sini disimpan apa adanya HANYA karena
-/// tiruan. Di server wajib di-hash (bcrypt/argon2) dan semua aturan di
-/// [AuthRules] dijalankan ulang.
 class AuthRepository {
   AuthRepository({this.latency = const Duration(milliseconds: 700)});
 
-  /// Repositori berisi akun contoh yang cocok dengan data laporan contoh.
   factory AuthRepository.seeded({
     Duration latency = const Duration(milliseconds: 700),
   }) {
@@ -91,10 +80,8 @@ class AuthRepository {
     return repo;
   }
 
-  /// Akun demo untuk pengujian manual (hanya ditawarkan di mode debug).
   static const demoEmail = '2411522019_budi@student.unand.ac.id';
 
-  /// Pemilik laporan contoh di `ItemRepository`.
   static const founderEmail = '2311512001_rani@student.unand.ac.id';
   static const demoCampusId = '2411522019';
   static const demoPassword = 'Findit2026';
@@ -102,13 +89,20 @@ class AuthRepository {
   final Duration latency;
   void Function(UserAccount account, String password)? onAccountPersisted;
 
-  final Map<String, UserAccount> _accounts = {}; // kunci: email
-  final Map<String, String> _passwords = {}; // kunci: email
+  String? lastAccessToken;
+  String? lastRefreshToken;
+  String? lastSessionId;
+  String? lastUnverifiedEmail;
+
+  final Map<String, String> _localOtpCodes = {};
+  final Map<String, DateTime> _localOtpExpiry = {};
+
+  final Map<String, UserAccount> _accounts = {};
+  final Map<String, String> _passwords = {};
   final Map<String, int> _failedAttempts = {};
   final Map<String, DateTime> _lockedUntil = {};
   final Map<String, DateTime> _lastEmailSent = {};
 
-  /// Memuat akun yang tersimpan di SQLite lokal ke dalam repositori.
   void hydrateAccounts(
     Iterable<({UserAccount account, String password})> records,
   ) {
@@ -154,16 +148,110 @@ class AuthRepository {
     return null;
   }
 
-  // ------------------------------------------------------------ Daftar
+  Future<void> requestRegistrationOtp(String email, {DateTime? now}) async {
+    final normalized = AuthRules.normalizeEmail(email);
+    final emailErr = AuthRules.validateCampusEmail(normalized);
+    if (emailErr != null) {
+      throw AuthException(AuthErrorCode.invalidInput, emailErr, field: 'email');
+    }
 
-  Future<UserAccount> register(RegistrationData data, {DateTime? now}) async {
+    if (ApiClient.instance.isConfigured) {
+      try {
+        await ApiClient.instance.requestRegistrationOtp(normalized);
+        _lastEmailSent['verify:$normalized'] = now ?? DateTime.now();
+        return;
+      } on ApiException catch (e) {
+        final code = switch (e.statusCode) {
+          409 => AuthErrorCode.emailTaken,
+          429 => AuthErrorCode.cooldown,
+          _ => AuthErrorCode.invalidInput,
+        };
+        throw AuthException(
+          code,
+          e.message,
+          field: e.statusCode == 409 ? 'email' : null,
+        );
+      } catch (_) {
+        throw const AuthException(
+          AuthErrorCode.invalidInput,
+          'Tidak dapat menghubungi server backend. Periksa alamat server & internet.',
+        );
+      }
+    }
+
+    if (_accounts.containsKey(normalized)) {
+      throw const AuthException(
+        AuthErrorCode.emailTaken,
+        'Email ini sudah terdaftar. Silakan langsung masuk.',
+        field: 'email',
+      );
+    }
+    final current = now ?? DateTime.now();
+    _checkCooldown('verify:$normalized', current);
+    await _delay();
+    _localOtpCodes[normalized] = (100000 + Random().nextInt(900000)).toString();
+    _localOtpExpiry[normalized] = current.add(const Duration(minutes: 10));
+    _lastEmailSent['verify:$normalized'] = current;
+  }
+
+  Future<String> verifyRegistrationOtp({
+    required String email,
+    required String otp,
+    DateTime? now,
+  }) async {
+    final normalized = AuthRules.normalizeEmail(email);
+    final cleanOtp = otp.trim();
+    if (!RegExp(r'^\d{6}$').hasMatch(cleanOtp)) {
+      throw const AuthException(
+        AuthErrorCode.invalidInput,
+        'Masukkan kode OTP 6 digit angka.',
+      );
+    }
+
+    if (ApiClient.instance.isConfigured) {
+      try {
+        return await ApiClient.instance.verifyRegistrationOtp(
+          email: normalized,
+          otp: cleanOtp,
+        );
+      } on ApiException catch (e) {
+        throw AuthException(AuthErrorCode.invalidInput, e.message);
+      } catch (_) {
+        throw const AuthException(
+          AuthErrorCode.invalidInput,
+          'Gagal menghubungi server untuk verifikasi OTP.',
+        );
+      }
+    }
+
+    await _delay();
+    final currentTime = now ?? DateTime.now();
+    final expected = _localOtpCodes[normalized];
+    final expiry = _localOtpExpiry[normalized];
+    if (expected == null ||
+        expected != cleanOtp ||
+        (expiry != null && currentTime.isAfter(expiry))) {
+      throw const AuthException(
+        AuthErrorCode.invalidInput,
+        'Kode OTP salah atau sudah kedaluwarsa.',
+      );
+    }
+    _localOtpCodes.remove(normalized);
+    _localOtpExpiry.remove(normalized);
+    return 'local-verified';
+  }
+
+  Future<UserAccount> register(
+    RegistrationData data, {
+    String? registrationToken,
+    DateTime? now,
+  }) async {
     await _delay();
     final email = AuthRules.normalizeEmail(data.email);
     final name = AuthRules.normalizeName(data.fullName);
     final campusIdInput = data.campusId.trim();
     final role = AuthRules.roleOfEmail(email);
 
-    // Validasi ulang di "server".
     final error =
         AuthRules.validateCampusEmail(email) ??
         AuthRules.validateFullName(name) ??
@@ -179,6 +267,41 @@ class AuthRepository {
         error ?? 'Data pendaftaran tidak valid.',
       );
     }
+
+    if (ApiClient.instance.isConfigured) {
+      if (registrationToken == null || registrationToken.isEmpty) {
+        throw const AuthException(
+          AuthErrorCode.invalidInput,
+          'Verifikasi OTP email kampus harus diselesaikan terlebih dahulu.',
+        );
+      }
+      try {
+        final created = await ApiClient.instance.register(
+          RegistrationData(
+            fullName: name,
+            campusId: campusIdInput,
+            email: email,
+            password: data.password,
+          ),
+          registrationToken: registrationToken,
+        );
+        _accounts[created.email] = created;
+        _passwords[created.email] = data.password;
+        _persistAccount(created);
+        return created;
+      } on ApiException catch (e) {
+        final code = e.statusCode == 409
+            ? AuthErrorCode.emailTaken
+            : AuthErrorCode.invalidInput;
+        throw AuthException(code, e.message);
+      } catch (_) {
+        throw const AuthException(
+          AuthErrorCode.invalidInput,
+          'Tidak dapat menghubungi server backend. Periksa alamat server & internet.',
+        );
+      }
+    }
+
     if (_accounts.containsKey(email)) {
       throw const AuthException(
         AuthErrorCode.emailTaken,
@@ -201,27 +324,61 @@ class AuthRepository {
       campusId: campusId,
       role: role,
       fullName: name,
+      emailVerified: true,
       createdAt: now ?? DateTime.now(),
     );
     _accounts[email] = account;
     _passwords[email] = data.password;
-    _lastEmailSent['verify:$email'] = now ?? DateTime.now();
     _persistAccount(account);
     return account;
   }
 
-  // ------------------------------------------------------------- Masuk
-
   Future<UserAccount> signIn({
     required String identity,
     required String password,
+    String? fcmInstallationId,
     DateTime? now,
   }) async {
+    lastAccessToken = null;
+    lastRefreshToken = null;
+    lastSessionId = null;
+
+    if (ApiClient.instance.isConfigured) {
+      try {
+        final result = await ApiClient.instance.login(
+          identity: AuthRules.normalizeIdentity(identity),
+          password: password,
+          fcmInstallationId: fcmInstallationId,
+        );
+        lastAccessToken = result.accessToken;
+        lastRefreshToken = result.refreshToken;
+        lastSessionId = result.sessionId;
+        _accounts[result.user.email] = result.user;
+        _passwords[result.user.email] = password;
+        _persistAccount(result.user);
+        return result.user;
+      } on ApiException catch (e) {
+        if (e.code == 'EMAIL_NOT_VERIFIED') {
+          lastUnverifiedEmail = e.email ?? AuthRules.normalizeIdentity(identity);
+          throw AuthException(AuthErrorCode.emailNotVerified, e.message);
+        }
+        final code = switch (e.statusCode) {
+          429 => AuthErrorCode.locked,
+          401 => AuthErrorCode.invalidCredentials,
+          _ => AuthErrorCode.invalidInput,
+        };
+        throw AuthException(code, e.message);
+      } catch (_) {
+        throw const AuthException(
+          AuthErrorCode.invalidInput,
+          'Gagal terhubung ke server backend. Pastikan laptop server & Cloudflare Tunnel aktif.',
+        );
+      }
+    }
+
     await _delay();
     final current = now ?? DateTime.now();
     final account = _findByIdentity(identity);
-    // Kunci per akun bila ada (agar tidak bisa diakali dengan berganti
-    // email ↔ NIM), atau per identitas yang diketik bila tidak ada.
     final lockKey = account?.email ?? AuthRules.normalizeIdentity(identity);
 
     final remaining = AuthRules.lockRemaining(_lockedUntil[lockKey], current);
@@ -248,8 +405,6 @@ class AuthRepository {
       }
       _failedAttempts[lockKey] = attempts;
       final left = AuthRules.maxFailedAttempts - attempts;
-      // Pesan sama untuk akun tak dikenal & sandi salah (tidak membocorkan
-      // apakah identitas terdaftar).
       throw AuthException(
         AuthErrorCode.invalidCredentials,
         left <= 2
@@ -262,8 +417,6 @@ class AuthRepository {
     _lockedUntil.remove(lockKey);
     return account;
   }
-
-  // ------------------------------------------------- Email verifikasi
 
   void _checkCooldown(String key, DateTime now) {
     final last = _lastEmailSent[key];
@@ -279,7 +432,6 @@ class AuthRepository {
     }
   }
 
-  /// Sisa jeda kirim ulang verifikasi (Duration.zero = boleh kirim).
   Duration verificationCooldown(String userId, {DateTime? now}) {
     final account = accountById(userId);
     final last = account == null
@@ -300,8 +452,6 @@ class AuthRepository {
     _lastEmailSent['verify:${account.email}'] = current;
   }
 
-  /// Tiruan "tautan di email diklik". Di backend nyata, status ini
-  /// berubah dari server lalu dibaca ulang oleh aplikasi.
   Future<UserAccount> confirmEmailVerification(String userId) async {
     await _delay();
     final account = _requireById(userId).copyWith(emailVerified: true);
@@ -310,22 +460,68 @@ class AuthRepository {
     return account;
   }
 
-  // ------------------------------------------------- Lupa kata sandi
-
-  /// Selalu "berhasil" bila format benar, agar tidak membocorkan email
-  /// mana yang terdaftar. Tautan hanya benar-benar dikirim bila terdaftar.
   Future<void> requestPasswordReset(String email, {DateTime? now}) async {
     final normalized = AuthRules.normalizeEmail(email);
     final error = AuthRules.validateCampusEmail(normalized);
     if (error != null) {
       throw AuthException(AuthErrorCode.invalidInput, error, field: 'email');
     }
+    if (ApiClient.instance.isConfigured) {
+      try {
+        await ApiClient.instance.requestPasswordReset(normalized);
+        _lastEmailSent['reset:$normalized'] = now ?? DateTime.now();
+        return;
+      } on ApiException catch (e) {
+        throw AuthException(AuthErrorCode.invalidInput, e.message);
+      } catch (_) {
+        throw const AuthException(
+          AuthErrorCode.invalidInput,
+          'Gagal mengirim OTP reset kata sandi. Periksa koneksi internet.',
+        );
+      }
+    }
     _checkCooldown('reset:$normalized', now ?? DateTime.now());
     await _delay();
     _lastEmailSent['reset:$normalized'] = now ?? DateTime.now();
   }
 
-  // ------------------------------------------------------------ Profil
+  Future<void> confirmPasswordReset({
+    required String email,
+    required String otp,
+    required String newPassword,
+  }) async {
+    final normalized = AuthRules.normalizeEmail(email);
+    final pwErr = AuthRules.validateNewPassword(newPassword, email: normalized);
+    if (pwErr != null) {
+      throw AuthException(AuthErrorCode.invalidInput, pwErr, field: 'password');
+    }
+    if (ApiClient.instance.isConfigured) {
+      try {
+        await ApiClient.instance.resetPassword(
+          email: normalized,
+          otp: otp.trim(),
+          newPassword: newPassword,
+        );
+        if (_accounts.containsKey(normalized)) {
+          _passwords[normalized] = newPassword;
+          _persistAccount(_accounts[normalized]!);
+        }
+        return;
+      } on ApiException catch (e) {
+        throw AuthException(AuthErrorCode.invalidInput, e.message);
+      } catch (_) {
+        throw const AuthException(
+          AuthErrorCode.invalidInput,
+          'Gagal mengatur ulang kata sandi. Periksa koneksi internet.',
+        );
+      }
+    }
+    await _delay();
+    if (_accounts.containsKey(normalized)) {
+      _passwords[normalized] = newPassword;
+      _persistAccount(_accounts[normalized]!);
+    }
+  }
 
   Future<UserAccount> updateProfile(
     String userId, {
@@ -347,13 +543,28 @@ class AuthRepository {
       fullName: name,
       matchAlertsEnabled: matchAlertsEnabled,
     );
+    if (ApiClient.instance.isConfigured) {
+      try {
+        final remote = await ApiClient.instance.updateProfile(
+          fullName: name,
+          matchAlertsEnabled: matchAlertsEnabled,
+        );
+        final merged = updated.copyWith(
+          serverId: remote.serverId,
+          fullName: remote.fullName,
+          matchAlertsEnabled: remote.matchAlertsEnabled,
+        );
+        _accounts[merged.email] = merged;
+        _persistAccount(merged);
+        return merged;
+      } catch (_) {
+      }
+    }
     _accounts[updated.email] = updated;
     _persistAccount(updated);
     return updated;
   }
 
-  /// Simpan foto profil yang sudah diolah [AvatarService]; null = hapus.
-  /// Di backend nyata: unggah ke storage, simpan URL di `users.avatar_url`.
   Future<UserAccount> updateAvatar(String userId, Uint8List? photo) async {
     await _delay();
     if (photo != null && photo.lengthInBytes > maxAvatarBytes) {
@@ -371,7 +582,6 @@ class AuthRepository {
     return updated;
   }
 
-  /// Sama dengan AvatarService.maxAvatarBytes (validasi ulang di "server").
   static const int maxAvatarBytes = 300 * 1024;
 
   Future<void> changePassword(

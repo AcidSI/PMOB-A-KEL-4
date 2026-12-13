@@ -1,13 +1,10 @@
 import 'dart:async';
 
-import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import 'package:find_it/core/widgets/app_snackbar.dart';
 import 'package:find_it/core/data/app_data.dart';
 import 'package:find_it/core/data/item_repository.dart';
-import 'package:find_it/main.dart';
 import 'package:find_it/core/models/item.dart';
 import 'package:find_it/core/routes/app_routes.dart';
 import 'package:find_it/core/services/app_session.dart';
@@ -26,15 +23,6 @@ import 'package:find_it/modules/reporting/widgets/report_theme.dart';
 
 enum ViewStatus { loading, success, error }
 
-/// Beranda Find!t (desain "A · Aksi cepat").
-///
-/// Susunan: header (sapaan, notifikasi, pencarian) → aksi cepat
-/// Hilang/Ditemukan → banner kecocokan (Modul 3) → Laporan saya →
-/// kategori & jenis → daftar laporan terbaru → navigasi bawah.
-///
-/// Layar ini hanya berisi state, pengambilan data, dan navigasi. Aturan
-/// daftar (apa yang tampil, urutan, pencarian) ada di [HomeFeed]; widget
-/// tampilan ada di `widgets/`.
 class HomeScreen extends StatefulWidget {
   final ItemRepository? repository;
   const HomeScreen({super.key, this.repository});
@@ -44,7 +32,6 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  /// Jeda setelah berhenti mengetik sebelum daftar disaring ulang.
   static const _searchDebounce = Duration(milliseconds: 250);
 
   late final ItemRepository _repository;
@@ -59,12 +46,10 @@ class _HomeScreenState extends State<HomeScreen> {
   String _errorMessage = '';
   bool _refreshing = false;
 
-  /// Teks pencarian yang sudah "diterapkan" (setelah debounce).
   String _appliedSearch = '';
   ReportTypeFilter _type = ReportTypeFilter.all;
   String? _category;
 
-  /// Filter lokasi, waktu, dan laporan selesai dari panel filter.
   HomeFilters _filters = const HomeFilters();
 
   final bool _simulateError = false;
@@ -78,8 +63,6 @@ class _HomeScreenState extends State<HomeScreen> {
     filters: _filters,
   );
 
-  // ------------------------------------------------------------ Lifecycle
-
   @override
   void initState() {
     super.initState();
@@ -89,7 +72,6 @@ class _HomeScreenState extends State<HomeScreen> {
         : MatchingService(items: _repository.items);
     _matchingTimer = Timer.periodic(const Duration(minutes: 1), (_) {
       _matchingService.refreshMatches();
-      // Banner & badge diperbarui hanya bila Beranda sedang terlihat.
       if (mounted && (ModalRoute.of(context)?.isCurrent ?? true)) {
         setState(() {});
       }
@@ -98,7 +80,6 @@ class _HomeScreenState extends State<HomeScreen> {
     _loadItems();
   }
 
-  /// Mis. hapus laporan yang diurungkan lewat snackbar.
   void _onRepositoryChanged() {
     if (mounted && _status == ViewStatus.success) _reloadFromRepository();
   }
@@ -112,10 +93,6 @@ class _HomeScreenState extends State<HomeScreen> {
     super.dispose();
   }
 
-  // ---------------------------------------------------------------- Data
-
-  /// [silent] = tarik-untuk-muat-ulang: daftar lama tetap tampil, dan bila
-  /// gagal cukup snackbar (bukan halaman galat penuh).
   Future<void> _loadItems({bool silent = false}) async {
     if (silent && _status == ViewStatus.success) {
       if (_refreshing) return;
@@ -159,7 +136,6 @@ class _HomeScreenState extends State<HomeScreen> {
   void _onSearchChanged(String text) {
     _searchTimer?.cancel();
     if (text.trim().isEmpty) {
-      // Menghapus pencarian langsung terasa, tanpa jeda.
       setState(() => _appliedSearch = '');
       return;
     }
@@ -187,7 +163,6 @@ class _HomeScreenState extends State<HomeScreen> {
     });
   }
 
-  /// Kecocokan baru untuk laporan Hilang milik pengguna (Modul 3).
   ({int count, String itemName})? get _matchSummary {
     final userId = _userId;
     if (userId == null) return null;
@@ -201,10 +176,6 @@ class _HomeScreenState extends State<HomeScreen> {
     return (count: relevant.length, itemName: lost.nameItem);
   }
 
-  // -------------------------------------------------------- Notifikasi
-
-  /// Gabungan notifikasi Matching & Klaim dan pengingat laporan milik
-  /// pengguna, terbaru di atas.
   List<HomeNotice> get _notices {
     final userId = _userId;
     if (userId == null) return const [];
@@ -218,8 +189,6 @@ class _HomeScreenState extends State<HomeScreen> {
           createdAt: n.createdAt,
           isRead: n.isRead,
         ),
-      // Pengingat laporan disimpan global di perangkat; tampilkan hanya
-      // yang terkait laporan milik pengguna ini.
       for (final n in AppData.reportNotifications.notices)
         if (n.itemId == null ||
             (_repository.findById(n.itemId!)?.isOwnedBy(userId) ?? false))
@@ -264,7 +233,7 @@ class _HomeScreenState extends State<HomeScreen> {
       },
     );
     if (!mounted) return;
-    setState(() {}); // badge
+    setState(() {});
     if (tapped == null) return;
     _markNoticeRead(tapped);
     setState(() {});
@@ -283,8 +252,6 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  // ------------------------------------------------------------ Navigasi
-
   Future<void> _openCreatePicker() async {
     final isFound = await showReportTypePicker(context);
     if (!mounted || isFound == null) return;
@@ -298,8 +265,6 @@ class _HomeScreenState extends State<HomeScreen> {
       arguments: isFound,
     );
     if (!mounted || item == null) return;
-    // Form Modul 1 sudah menyimpan laporan ke repository & memicu matching.
-    // Filter direset agar laporan baru pasti terlihat di daftar.
     _searchTimer?.cancel();
     setState(() {
       _items = _repository.visibleItemsFor(_userId);
@@ -324,8 +289,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _openItem(Item item) async {
     FocusScope.of(context).unfocus();
-    // Detail dapat mengubah, menutup, memperpanjang, atau menghapus (soft
-    // delete) laporan lewat repository, jadi daftar dimuat ulang.
     await Navigator.pushNamed<String>(
       context,
       AppRoutes.detail,
@@ -355,14 +318,12 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Future<void> _openProfile() async {
     await Navigator.pushNamed<void>(context, AppRoutes.profile);
-    // Nama, foto profil, atau laporan bisa berubah dari halaman Profil.
     if (mounted) _reloadFromRepository();
   }
 
   void _onTabSelected(HomeTab tab) {
     switch (tab) {
       case HomeTab.home:
-        // Ketuk Beranda saat sudah di Beranda: kembali ke atas.
         final controller = PrimaryScrollController.maybeOf(context);
         if (controller != null && controller.hasClients) {
           controller.animateTo(
@@ -380,8 +341,6 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  /// FR-R06/FR-R10: pengingat laporan milik pengguna yang hampir/sudah
-  /// kedaluwarsa, sekali per laporan.
   void _checkReportReminders() {
     final fresh = AppData.reportNotifications.checkExpiry(
       _repository.ownedBy(_userId),
@@ -401,8 +360,6 @@ class _HomeScreenState extends State<HomeScreen> {
 
   void _showSnack(String message, {AppSnackType? type}) =>
       AppSnack.show(context, message, type: type);
-
-  // --------------------------------------------------------------- Build
 
   @override
   Widget build(BuildContext context) {
@@ -438,9 +395,6 @@ class _HomeScreenState extends State<HomeScreen> {
     return RefreshIndicator(
       color: ReportColors.green,
       onRefresh: () => _loadItems(silent: true),
-      // Satu daftar gulir: header ikut bergulir bersama isi halaman.
-      // Kartu laporan dibangun malas (SliverList.builder) agar ringan
-      // walau laporannya ratusan.
       child: CustomScrollView(
         primary: true,
         physics: const AlwaysScrollableScrollPhysics(),
@@ -463,11 +417,8 @@ class _HomeScreenState extends State<HomeScreen> {
                   onFilterTap: _openFilters,
                   activeFilterCount: _filters.activeCount,
                 ),
-                // Kartu aksi cepat menumpang di lengkungan bawah header.
                 HomeHeaderOverlap(child: _buildQuickActions()),
-                const SizedBox(height: 16),
-                _padded(const _RegistrationCard()),
-                const SizedBox(height: 16),
+                const SizedBox(height: 18),
                 if (match != null) ...[
                   _padded(
                     HomeMatchBanner(
@@ -501,7 +452,6 @@ class _HomeScreenState extends State<HomeScreen> {
                   ),
                 ),
                 const SizedBox(height: 10),
-                // Kategori selebar layar; padding ada di dalam daftar gulirnya.
                 HomeCategoryBar(
                   categories: [
                     for (final category in ReportCategories.all) category.name,
@@ -571,7 +521,6 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  /// Filter panel yang aktif, masing-masing bisa dihapus.
   Widget _buildActiveFilters() {
     final landmark = _filters.landmark;
     final dayLabel = _filters.dayLabel;
@@ -615,32 +564,34 @@ class _HomeScreenState extends State<HomeScreen> {
   );
 
   Widget _buildQuickActions() {
-    return Row(
-      children: [
-        Expanded(
-          child: _elevated(
-            ReportTypeOption(
-              key: const Key('home-create-lost'),
-              isFound: false,
-              onTap: () => _createReport(false),
+    return IntrinsicHeight(
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Expanded(
+            child: _elevated(
+              ReportTypeOption(
+                key: const Key('home-create-lost'),
+                isFound: false,
+                onTap: () => _createReport(false),
+              ),
             ),
           ),
-        ),
-        const SizedBox(width: 12),
-        Expanded(
-          child: _elevated(
-            ReportTypeOption(
-              key: const Key('home-create-found'),
-              isFound: true,
-              onTap: () => _createReport(true),
+          const SizedBox(width: 12),
+          Expanded(
+            child: _elevated(
+              ReportTypeOption(
+                key: const Key('home-create-found'),
+                isFound: true,
+                onTap: () => _createReport(true),
+              ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 
-  /// Bayangan lembut agar kartu terlihat "melayang" di atas header.
   Widget _elevated(Widget child) {
     return DecoratedBox(
       decoration: BoxDecoration(
@@ -654,81 +605,6 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ),
       child: child,
-    );
-  }
-}
-
-/// Menampilkan status izin dan Firebase Installation ID perangkat.
-/// Nilai FID disalin ke Firebase console untuk mengirim notifikasi uji.
-class _RegistrationCard extends StatelessWidget {
-  const _RegistrationCard();
-
-  @override
-  Widget build(BuildContext context) {
-    final textTheme = Theme.of(context).textTheme;
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        color: ReportColors.surface,
-        borderRadius: BorderRadius.circular(ReportRadius.card),
-        border: Border.all(color: ReportColors.line),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Status perangkat',
-            style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 8),
-          ValueListenableBuilder<AuthorizationStatus?>(
-            valueListenable: notificationService.authorizationStatus,
-            builder: (context, status, _) {
-              return Text('Izin notifikasi: ${status ?? "belum diketahui"}');
-            },
-          ),
-          const SizedBox(height: 12),
-          ValueListenableBuilder<String?>(
-            valueListenable: notificationService.installationId,
-            builder: (context, id, _) {
-              if (id == null) {
-                return const Row(
-                  children: [
-                    SizedBox(
-                      height: 16,
-                      width: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                    SizedBox(width: 12),
-                    Text('Mendaftarkan perangkat ke FCM...'),
-                  ],
-                );
-              }
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SelectableText(id, style: textTheme.bodySmall),
-                  const SizedBox(height: 8),
-                  OutlinedButton.icon(
-                    onPressed: () async {
-                      await Clipboard.setData(ClipboardData(text: id));
-                      if (!context.mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('Installation ID berhasil disalin'),
-                        ),
-                      );
-                    },
-                    icon: const Icon(Icons.copy),
-                    label: const Text('Salin Installation ID'),
-                  ),
-                ],
-              );
-            },
-          ),
-        ],
-      ),
     );
   }
 }

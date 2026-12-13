@@ -189,7 +189,6 @@ void main() {
       now: eventDate,
     );
 
-    // Chat terkunci sebelum penemu menyetujui verifikasi klaim.
     expect(
       () => service.addComment(
         claimId: claim.id,
@@ -208,7 +207,6 @@ void main() {
     );
     expect(claim.status, ClaimStatus.approved);
 
-    // Setelah disetujui, chat serah terima terbuka dan tercatat permanen.
     final comment = service.addComment(
       claimId: claim.id,
       senderId: claimantId,
@@ -227,7 +225,6 @@ void main() {
       throwsA(isA<StateError>()),
     );
 
-    // Pelaporan indikasi pemerasan pengguna tercatat & mencegah duplikat.
     final abuse = service.reportAbuse(
       claimId: claim.id,
       reporterId: claimantId,

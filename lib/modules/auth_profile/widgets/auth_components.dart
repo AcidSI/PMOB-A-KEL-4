@@ -5,12 +5,8 @@ import 'package:find_it/modules/auth_profile/domain/auth_rules.dart';
 import 'package:find_it/modules/auth_profile/widgets/profile_sheets.dart';
 import 'package:find_it/modules/reporting/domain/report_rules.dart';
 
-/// Komponen yang dipakai bersama oleh layar Masuk, Daftar, dan lembar
-/// akun (lupa sandi, ganti sandi, verifikasi).
-
 const Color _errorColor = Color(0xFFB42318);
 
-/// Label di atas field + teks bantuan opsional di bawahnya.
 class AuthLabeledField extends StatelessWidget {
   const AuthLabeledField({
     super.key,
@@ -58,7 +54,6 @@ class AuthLabeledField extends StatelessWidget {
   }
 }
 
-/// Tombol mata untuk menampilkan/menyembunyikan kata sandi.
 class PasswordVisibilityToggle extends StatelessWidget {
   const PasswordVisibilityToggle({
     super.key,
@@ -83,7 +78,6 @@ class PasswordVisibilityToggle extends StatelessWidget {
   }
 }
 
-/// Bilah kekuatan kata sandi + daftar syarat yang belum terpenuhi.
 class PasswordStrengthMeter extends StatelessWidget {
   const PasswordStrengthMeter({super.key, required this.password});
   final String password;
@@ -179,7 +173,6 @@ class PasswordStrengthMeter extends StatelessWidget {
   }
 }
 
-/// Spanduk merah untuk kesalahan dari server (kredensial salah, dll.).
 class AuthErrorBanner extends StatelessWidget {
   const AuthErrorBanner({super.key, required this.message, this.onRetry});
   final String message;
@@ -226,7 +219,6 @@ class AuthErrorBanner extends StatelessWidget {
   }
 }
 
-/// Kotak informasi krem (mis. "Hanya sivitas Unand...").
 class AuthNotice extends StatelessWidget {
   const AuthNotice({
     super.key,
@@ -267,7 +259,6 @@ class AuthNotice extends StatelessWidget {
   }
 }
 
-/// Lembar Kebijakan Privasi; dipakai di Daftar dan Profil.
 Future<void> showPrivacyPolicySheet(BuildContext context) {
   return showProfileInfoSheet(
     context,

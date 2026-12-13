@@ -11,8 +11,6 @@ import 'package:find_it/firebase_options.dart';
 import 'package:find_it/services/local_notification_service.dart';
 import 'package:find_it/services/notification_service.dart';
 
-/// Kunci navigator global, dipakai NotificationService untuk berpindah
-/// layar ketika notifikasi ditekan.
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
 final NotificationService notificationService =
@@ -34,8 +32,6 @@ Future<void> main() async {
     options: DefaultFirebaseOptions.currentPlatform,
   );
 
-  // Didaftarkan sebelum runApp agar pesan yang tiba saat aplikasi
-  // tertutup tetap tertangani.
   FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
 
   await notificationService.init();
@@ -62,8 +58,6 @@ class FindItApp extends StatelessWidget {
           secondary: const Color(0xFF73C47A),
         ),
         scaffoldBackgroundColor: const Color(0xFFF1F5F9),
-        // Semua SnackBar (termasuk modul yang belum memakai AppSnack) tampil
-        // putih, berujung bulat, dan mengambang.
         snackBarTheme: AppSnack.theme,
         textTheme: GoogleFonts.poppinsTextTheme(),
         filledButtonTheme: FilledButtonThemeData(

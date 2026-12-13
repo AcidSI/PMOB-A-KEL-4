@@ -1,15 +1,5 @@
 import 'dart:typed_data';
 
-/// Membaca waktu pengambilan foto dari metadata EXIF sebuah JPEG.
-///
-/// Dipakai sebelum foto di-encode ulang (yang menghapus EXIF), untuk menguji
-/// apakah foto "kamera" memang baru diambil (FR-R11). Di browser laptop,
-/// pilihan kamera membuka pemilih file, jadi waktu dari EXIF lebih bisa
-/// dipercaya daripada jam saat file dipilih.
-///
-/// Fungsi murni tanpa package agar mudah diuji. Hanya membaca tag
-/// DateTimeOriginal (0x9003) di Exif IFD, lalu DateTime (0x0132) di IFD0
-/// sebagai cadangan. Semua kesalahan format menghasilkan null.
 class PhotoExif {
   const PhotoExif._();
 
@@ -17,8 +7,6 @@ class PhotoExif {
   static const int _tagDateTime = 0x0132;
   static const int _tagDateTimeOriginal = 0x9003;
 
-  /// Waktu pengambilan foto (waktu lokal kamera), atau null bila bukan
-  /// JPEG, tidak ada EXIF, atau tag waktunya tidak ada / tidak valid.
   static DateTime? takenAt(Uint8List bytes) {
     try {
       final tiffStart = _findTiffStart(bytes);
@@ -26,9 +14,9 @@ class PhotoExif {
       final view = ByteData.sublistView(bytes);
       final Endian endian;
       if (bytes[tiffStart] == 0x49 && bytes[tiffStart + 1] == 0x49) {
-        endian = Endian.little; // "II"
+        endian = Endian.little;
       } else if (bytes[tiffStart] == 0x4D && bytes[tiffStart + 1] == 0x4D) {
-        endian = Endian.big; // "MM"
+        endian = Endian.big;
       } else {
         return null;
       }
@@ -59,23 +47,21 @@ class PhotoExif {
     }
   }
 
-  /// Posisi awal header TIFF di segmen APP1 "Exif\0\0", atau null.
   static int? _findTiffStart(Uint8List bytes) {
     if (bytes.length < 4 || bytes[0] != 0xFF || bytes[1] != 0xD8) return null;
     var offset = 2;
     while (offset + 4 <= bytes.length) {
       if (bytes[offset] != 0xFF) return null;
       final marker = bytes[offset + 1];
-      // SOS (awal data gambar) atau EOI: tidak ada EXIF sesudahnya.
       if (marker == 0xDA || marker == 0xD9) return null;
       final length = (bytes[offset + 2] << 8) | bytes[offset + 3];
       if (length < 2) return null;
       if (marker == 0xE1 &&
           offset + 10 <= bytes.length &&
-          bytes[offset + 4] == 0x45 && // E
-          bytes[offset + 5] == 0x78 && // x
-          bytes[offset + 6] == 0x69 && // i
-          bytes[offset + 7] == 0x66 && // f
+          bytes[offset + 4] == 0x45 &&
+          bytes[offset + 5] == 0x78 &&
+          bytes[offset + 6] == 0x69 &&
+          bytes[offset + 7] == 0x66 &&
           bytes[offset + 8] == 0x00 &&
           bytes[offset + 9] == 0x00) {
         return offset + 10;
@@ -85,7 +71,6 @@ class PhotoExif {
     return null;
   }
 
-  /// Posisi entri IFD (12 byte) dengan [tag], atau null.
   static int? _findEntry(ByteData view, int ifd, int tag, Endian endian) {
     final count = view.getUint16(ifd, endian);
     for (var i = 0; i < count; i++) {
@@ -95,7 +80,6 @@ class PhotoExif {
     return null;
   }
 
-  /// Membaca nilai ASCII "YYYY:MM:DD HH:MM:SS" dari sebuah entri.
   static DateTime? _readDate(
     Uint8List bytes,
     ByteData view,
@@ -113,8 +97,6 @@ class PhotoExif {
     return parse(text);
   }
 
-  /// "2026:12:10 14:05:09" → DateTime lokal. Null bila formatnya salah,
-  /// termasuk nilai kosong "0000:00:00 00:00:00".
   static DateTime? parse(String text) {
     final match = RegExp(
       r'^(\d{4}):(\d{2}):(\d{2}) (\d{2}):(\d{2}):(\d{2})',

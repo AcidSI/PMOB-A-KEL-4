@@ -1,16 +1,17 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
 import 'package:find_it/core/data/app_data.dart';
 import 'package:find_it/core/models/item.dart';
 import 'package:find_it/core/routes/app_routes.dart';
+import 'package:find_it/core/services/api_client.dart';
 import 'package:find_it/core/services/app_session.dart';
 import 'package:find_it/core/widgets/app_snackbar.dart';
 import 'package:find_it/modules/matching_claim/models/claim.dart';
 import 'package:find_it/modules/matching_claim/services/matching_service.dart';
 import 'package:find_it/modules/reporting/widgets/report_theme.dart';
 
-/// Banner peringatan anti-pemerasan & jejak audit permanen.
-/// Dipakai di halaman Verifikasi Klaim dan Ruang Chat Serah Terima.
 class AntiExtortionBanner extends StatelessWidget {
   const AntiExtortionBanner({super.key, this.onReportTap});
 
@@ -73,7 +74,6 @@ class AntiExtortionBanner extends StatelessWidget {
   }
 }
 
-/// Membuka lembar pelaporan indikasi pemerasan / penyalahgunaan pengguna.
 Future<void> showReportUserAbuseSheet(
   BuildContext context, {
   required MatchingService service,
@@ -222,10 +222,6 @@ class _AbuseReportSheetState extends State<_AbuseReportSheet> {
   }
 }
 
-/// Ruang Chat Serah Terima dalam aplikasi (tanpa pertukaran nomor WhatsApp).
-///
-/// Hanya terbuka setelah penemu menyetujui verifikasi klaim (`approved`).
-/// Seluruh pesan tercatat permanen (append-only) dan tidak dapat dihapus.
 class ChatScreen extends StatefulWidget {
   const ChatScreen({
     super.key,
@@ -243,10 +239,23 @@ class ChatScreen extends StatefulWidget {
 class _ChatScreenState extends State<ChatScreen> {
   final _messageController = TextEditingController();
   final _scrollController = ScrollController();
+  Timer? _pollTimer;
   String? _errorMessage;
 
   @override
+  void initState() {
+    super.initState();
+    if (ApiClient.instance.isConfigured) {
+      unawaited(widget.service.syncCommentsFromServer(widget.claimId));
+      _pollTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+        unawaited(widget.service.syncCommentsFromServer(widget.claimId));
+      });
+    }
+  }
+
+  @override
   void dispose() {
+    _pollTimer?.cancel();
     _messageController.dispose();
     _scrollController.dispose();
     super.dispose();
@@ -608,8 +617,6 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 }
 
-/// Daftar seluruh riwayat chat serah terima yang diikuti pengguna (aktif,
-/// selesai, maupun dibatalkan sebagai bukti audit). Dapat dibuka dari Profil.
 class ChatHistoryScreen extends StatelessWidget {
   const ChatHistoryScreen({super.key, this.service});
 

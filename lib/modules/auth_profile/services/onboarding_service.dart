@@ -1,9 +1,5 @@
 import 'package:find_it/core/services/secure_session_storage.dart';
 
-/// Menyimpan apakah pengguna sudah melihat onboarding.
-///
-/// Disimpan di memori sekaligus di `flutter_secure_storage` agar tidak
-/// muncul ulang setiap kali aplikasi ditutup dan dibuka kembali.
 class OnboardingService {
   OnboardingService._();
 

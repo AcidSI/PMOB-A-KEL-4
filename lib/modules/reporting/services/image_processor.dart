@@ -5,19 +5,9 @@ import 'package:image/image.dart' as img;
 
 import 'package:find_it/modules/reporting/domain/report_rules.dart';
 
-/// Kompresi foto di perangkat agar ≤ 2 MB per foto (NFR-05).
-///
-/// Foto di-decode oleh mesin Flutter (dart:ui) menjadi piksel mentah, lalu
-/// di-encode ulang sebagai JPEG dengan package `image`. Karena dibangun dari
-/// piksel mentah, metadata EXIF (termasuk lokasi GPS) selalu terhapus.
-/// JPEG berukuran ±200–500 KB untuk foto 1280 px, jauh lebih kecil daripada
-/// PNG, sehingga resolusi tidak perlu diturunkan dan unggahan ke server
-/// nanti lebih ringan.
 class ImageProcessor {
   const ImageProcessor._();
 
-  /// Ukuran sisi terpanjang dan kualitas JPEG yang dicoba berurutan sampai
-  /// hasilnya ≤ [maxBytes].
   static const List<(int, int)> _attempts = [
     (1280, 82),
     (1280, 70),
@@ -26,8 +16,6 @@ class ImageProcessor {
     (640, 60),
   ];
 
-  /// [force] = true memaksa decode dan encode ulang meski ukuran sudah kecil
-  /// (dipakai untuk menghapus EXIF).
   static Future<Uint8List> compressToLimit(
     Uint8List bytes, {
     int maxBytes = ReportRules.maxPhotoBytes,
@@ -69,7 +57,6 @@ class ImageProcessor {
     }
   }
 
-  /// Piksel RGBA mentah dalam ukuran [width] × [height], tanpa metadata.
   static Future<img.Image> _decodeRgba(
     Uint8List bytes, {
     required int width,

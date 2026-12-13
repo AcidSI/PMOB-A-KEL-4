@@ -1,11 +1,3 @@
-/// Kelompok warna baku untuk field "Warna" laporan.
-///
-/// Yang disimpan adalah KELOMPOK, bukan nama warna persis: pemilik dan
-/// penemu sering menyebut warna yang sama dengan kata berbeda ("biru tua"
-/// vs "navy"), sedangkan pencocokan (Modul 3) memberi bonus hanya bila
-/// warnanya sama persis. Nuansa spesifik ditulis di deskripsi.
-///
-/// Fungsi murni tanpa Flutter; warna contoh disimpan sebagai ARGB int.
 class ItemColorOption {
   const ItemColorOption({
     required this.id,
@@ -16,13 +8,10 @@ class ItemColorOption {
 
   final String id;
 
-  /// Nilai yang disimpan di `Item.color` dan ditampilkan.
   final String name;
 
-  /// Warna contoh (ARGB) untuk lingkaran di chip.
   final int swatch;
 
-  /// Kata yang dipetakan ke kelompok ini (huruf kecil, satu kata).
   final List<String> keywords;
 }
 
@@ -130,7 +119,6 @@ class ItemColorOptions {
 
   static List<String> _words(String text) => text
       .toLowerCase()
-      // "abu-abu", "kotak-kotak", "merah muda", "off white" → satu kata.
       .replaceAll(RegExp(r'abu[\s-]*abu'), 'abuabu')
       .replaceAll(RegExp(r'kotak[\s-]*kotak'), 'kotakkotak')
       .replaceAll(RegExp(r'merah\s+muda'), 'merahmuda')
@@ -140,8 +128,6 @@ class ItemColorOptions {
       .where((word) => word.isNotEmpty)
       .toList();
 
-  /// Kelompok warna yang disebut di [text] (nama barang/deskripsi), atau
-  /// null. Kata warna pertama yang dikenali menang.
   static ItemColorOption? suggestFor(String text) {
     for (final word in _words(text)) {
       for (final option in all) {
@@ -151,8 +137,6 @@ class ItemColorOptions {
     return null;
   }
 
-  /// Memetakan warna lama berupa teks bebas ("Hitam doff", "navy") ke
-  /// kelompok baku. Null bila tidak dikenali (teks lama dipertahankan).
   static ItemColorOption? fromLegacy(String? text) {
     if (text == null || text.trim().isEmpty) return null;
     return byName(text.trim()) ?? suggestFor(text);

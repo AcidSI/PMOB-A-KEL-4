@@ -4,9 +4,6 @@ import 'package:find_it/core/models/item.dart';
 import 'package:find_it/modules/reporting/widgets/report_components.dart';
 import 'package:find_it/modules/reporting/widgets/report_theme.dart';
 
-/// Lembar ringkasan setelah laporan baru terbit: ringkasan laporan, jumlah
-/// laporan yang mungkin cocok ([matchCount]), dan langkah berikutnya.
-/// Mengembalikan true bila pengguna memilih "Lihat kecocokan".
 Future<bool> showReportPublishedSheet(
   BuildContext context, {
   required Item report,

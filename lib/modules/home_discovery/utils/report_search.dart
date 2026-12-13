@@ -2,22 +2,9 @@ import 'dart:math' as math;
 
 import 'package:find_it/core/models/item.dart';
 
-/// Pencarian laporan di Beranda. Fungsi murni tanpa Flutter agar mudah diuji.
-///
-/// Aturan:
-/// - Kata kunci dipecah per kata; SETIAP kata harus cocok di salah satu
-///   kolom laporan (nama, warna, merek, kategori, lokasi, deskripsi).
-/// - Toleran salah ketik ringan: "dompat" cocok dengan "dompet", "coklat"
-///   cocok dengan "cokelat".
-/// - Skor lebih tinggi bila kata cocok di kolom penting (nama > warna/merek >
-///   kategori/lokasi > deskripsi), dan bila cocok persis.
-/// - Sinonim umum di kampus ikut dicari ("hp" menemukan "ponsel",
-///   "casan" menemukan "charger"), dengan skor sedikit lebih rendah.
 class ReportSearch {
   ReportSearch._();
 
-  /// Kelompok kata (satu kata, huruf kecil) yang dianggap sama. Tambahkan
-  /// kelompok baru di sini.
   static const List<Set<String>> synonymGroups = [
     {'hp', 'handphone', 'ponsel', 'hape', 'smartphone', 'telepon', 'iphone'},
     {'laptop', 'notebook', 'macbook', 'chromebook'},
@@ -37,7 +24,6 @@ class ReportSearch {
     {'motor', 'stnk', 'helm'},
   ];
 
-  /// Peta kata → kata lain sekelompok (dibangun sekali).
   static final Map<String, Set<String>> _synonyms = () {
     final map = <String, Set<String>>{};
     for (final group in synonymGroups) {
@@ -48,20 +34,14 @@ class ReportSearch {
     return map;
   }();
 
-  /// Kata lain yang dianggap sama dengan [word] (tanpa [word] sendiri).
   static Set<String> synonymsOf(String word) => _synonyms[word] ?? const {};
 
-  /// Bobot kecocokan lewat sinonim dibanding kata aslinya.
   static const double _synonymFactor = 0.85;
 
-  /// Kata kunci yang dipakai untuk mencari (huruf kecil, tanpa tanda baca,
-  /// minimal 2 huruf).
   static List<String> words(String query) => _tokens(query)
       .where((word) => word.length >= 2)
       .toList();
 
-  /// Skor kecocokan [item] terhadap [words]. Null = tidak cocok. Tanpa kata
-  /// kunci, semua laporan cocok dengan skor 0.
   static double? score(Item item, List<String> words) {
     if (words.isEmpty) return 0;
     final fields = <(String?, double)>[
@@ -73,7 +53,6 @@ class ReportSearch {
       (item.location, 1.5),
       (item.description, 1),
     ];
-    // Token tiap kolom dihitung sekali per laporan.
     final tokenized = [
       for (final (text, weight) in fields)
         if (text != null && text.trim().isNotEmpty) (_tokens(text), weight),
@@ -84,8 +63,6 @@ class ReportSearch {
       for (final (tokens, weight) in tokenized) {
         var value = _wordMatch(word, tokens);
         if (value < 1) {
-          // Sinonim harus sama persis dengan satu kata di kolom (tanpa
-          // awalan/salah ketik) agar "cas" tidak cocok dengan "casual".
           if (synonymsOf(word).any(tokens.contains) &&
               _synonymFactor > value) {
             value = _synonymFactor;
@@ -108,7 +85,6 @@ class ReportSearch {
       .where((token) => token.isNotEmpty)
       .toList();
 
-  /// 1 = sama persis, 0.9 = awalan/bagian kata, 0.7 = salah ketik ringan.
   static double _wordMatch(String word, List<String> tokens) {
     var best = 0.0;
     for (final token in tokens) {
@@ -125,7 +101,6 @@ class ReportSearch {
     return best;
   }
 
-  /// Jarak Levenshtein, berhenti lebih awal bila melebihi [limit].
   static int _editDistance(String a, String b, int limit) {
     if ((a.length - b.length).abs() > limit) return limit + 1;
     var previous = List<int>.generate(b.length + 1, (index) => index);

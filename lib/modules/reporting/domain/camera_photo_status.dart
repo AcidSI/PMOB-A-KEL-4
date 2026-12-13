@@ -1,24 +1,15 @@
 import 'package:find_it/modules/reporting/domain/report_rules.dart';
 import 'package:find_it/modules/reporting/models/report_photo_entry.dart';
 
-/// Ringkasan validasi foto kamera laporan Ditemukan (FR-R11) untuk
-/// ditampilkan di bawah foto: umur foto, sisa waktu sampai harus diambil
-/// ulang, dan jarak ke titik laporan.
-///
-/// Fungsi murni (tanpa Flutter) agar mudah diuji.
 class CameraPhotoStatus {
   final String text;
 
-  /// True bila ada foto yang hampir atau sudah melewati batas waktu.
   final bool warning;
 
   const CameraPhotoStatus(this.text, {required this.warning});
 
-  /// Sisa menit saat status berubah menjadi peringatan.
   static const int warningMinutes = 5;
 
-  /// Null bila belum ada foto kamera baru (foto lama dari laporan yang
-  /// diedit dan foto galeri tidak dihitung).
   static CameraPhotoStatus? describe(
     List<ReportPhotoEntry> photos, {
     required DateTime now,
@@ -31,7 +22,6 @@ class CameraPhotoStatus {
     ];
     if (camera.isEmpty) return null;
 
-    // Foto tertua menentukan kapan laporan paling lambat harus dikirim.
     var oldest = camera.first;
     var latest = camera.first;
     for (final photo in camera) {

@@ -6,15 +6,6 @@ import 'package:find_it/modules/auth_profile/widgets/user_avatar.dart';
 import 'package:find_it/modules/home_discovery/widgets/home_header.dart';
 import 'package:find_it/modules/reporting/widgets/report_theme.dart';
 
-/// Potongan tampilan halaman Profil (desain "Profil" di kanvas).
-///
-/// Semua widget di sini tanpa state: data dan aksi diberikan oleh
-/// `ProfileScreen`.
-
-// ============================================================ Header
-
-/// Pita hijau berjudul "Profil". Kartu identitas di bawahnya menumpang
-/// sebagian di atas pita lewat [ProfileHeaderOverlap].
 class ProfileHeader extends StatelessWidget {
   const ProfileHeader({super.key, this.title = 'Profil'});
   final String title;
@@ -70,7 +61,6 @@ class _HeaderCircle extends StatelessWidget {
   }
 }
 
-/// Kartu yang menumpang pada pita hijau header.
 class ProfileHeaderOverlap extends StatelessWidget {
   const ProfileHeaderOverlap({super.key, required this.child});
   final Widget child;
@@ -80,9 +70,6 @@ class ProfileHeaderOverlap extends StatelessWidget {
       HomeHeaderOverlap(overlap: 56, child: child);
 }
 
-// ===================================================== Kartu identitas
-
-/// Satu angka ringkasan di kartu identitas.
 typedef ProfileStat = ({int value, String label});
 
 class ProfileIdentityCard extends StatelessWidget {
@@ -101,13 +88,10 @@ class ProfileIdentityCard extends StatelessWidget {
     this.avatarBusy = false,
   });
 
-  /// Foto profil; null = inisial.
   final Uint8List? avatar;
 
-  /// Membuka pilihan ganti/hapus foto.
   final VoidCallback? onAvatarTap;
 
-  /// True selama foto sedang diolah/diunggah.
   final bool avatarBusy;
 
   final String initials;
@@ -117,10 +101,8 @@ class ProfileIdentityCard extends StatelessWidget {
   final List<ProfileStat> stats;
   final VoidCallback onEdit;
 
-  /// Mis. "Mahasiswa · NIM 2411522019".
   final String? campusLabel;
 
-  /// Dibuka saat chip "Belum terverifikasi" diketuk.
   final VoidCallback? onVerify;
 
   @override
@@ -430,9 +412,6 @@ class _StatTile extends StatelessWidget {
   }
 }
 
-// ========================================================= Grup menu
-
-/// Kartu putih berisi beberapa baris menu dengan garis pemisah.
 class ProfileMenuGroup extends StatelessWidget {
   const ProfileMenuGroup({super.key, required this.children});
   final List<Widget> children;
@@ -459,7 +438,6 @@ class ProfileMenuGroup extends StatelessWidget {
   }
 }
 
-/// Warna ikon baris menu.
 enum ProfileTileTone { brand, neutral, danger }
 
 class ProfileMenuTile extends StatelessWidget {
@@ -478,7 +456,6 @@ class ProfileMenuTile extends StatelessWidget {
   final String title;
   final String? subtitle;
 
-  /// Pengganti panah kanan (mis. badge, angka, atau Switch).
   final Widget? trailing;
   final VoidCallback? onTap;
   final ProfileTileTone tone;
@@ -563,7 +540,6 @@ class ProfileMenuTile extends StatelessWidget {
   }
 }
 
-/// Lencana kecil di ujung kanan baris menu (mis. "1 segera berakhir").
 class ProfileTileBadge extends StatelessWidget {
   const ProfileTileBadge(this.text, {super.key});
   final String text;
@@ -588,7 +564,6 @@ class ProfileTileBadge extends StatelessWidget {
   }
 }
 
-/// Angka abu-abu di ujung kanan baris menu.
 class ProfileTileCount extends StatelessWidget {
   const ProfileTileCount(this.count, {super.key});
   final int count;
@@ -601,8 +576,6 @@ class ProfileTileCount extends StatelessWidget {
     );
   }
 }
-
-// ============================================================ Footer
 
 class ProfileFooter extends StatelessWidget {
   const ProfileFooter({super.key, required this.text});

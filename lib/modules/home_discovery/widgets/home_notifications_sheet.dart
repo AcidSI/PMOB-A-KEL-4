@@ -3,16 +3,12 @@ import 'package:flutter/material.dart';
 import 'package:find_it/modules/home_discovery/domain/home_feed.dart';
 import 'package:find_it/modules/reporting/widgets/report_theme.dart';
 
-/// Asal notifikasi di pusat notifikasi Beranda.
 enum HomeNoticeSource {
-  /// Kecocokan & klaim (Modul 3) → buka Matching & Klaim.
   matching,
 
-  /// Masa berlaku / gagal kirim laporan (Modul 1) → buka laporan terkait.
   report,
 }
 
-/// Satu baris di pusat notifikasi (gabungan dua sumber).
 class HomeNotice {
   const HomeNotice({
     required this.id,
@@ -31,13 +27,9 @@ class HomeNotice {
   final DateTime createdAt;
   final bool isRead;
 
-  /// Laporan terkait (notifikasi laporan); null = tanpa laporan.
   final String? itemId;
 }
 
-/// Pusat notifikasi. Mengembalikan notifikasi yang diketuk (untuk
-/// dinavigasikan oleh pemanggil), atau null bila ditutup.
-/// [onMarkAllRead] dipanggil saat "Tandai semua dibaca" diketuk.
 Future<HomeNotice?> showHomeNotificationsSheet(
   BuildContext context, {
   required List<HomeNotice> notices,

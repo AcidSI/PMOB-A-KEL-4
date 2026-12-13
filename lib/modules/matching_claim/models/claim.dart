@@ -30,8 +30,6 @@ class Claim {
   });
 }
 
-/// Satu pesan percakapan serah terima pada klaim yang telah diverifikasi.
-/// Bersifat append-only (tidak dapat diubah atau dihapus).
 class ClaimComment {
   final String id;
   final String claimId;
@@ -58,7 +56,6 @@ enum AbuseReportReason {
   final String label;
 }
 
-/// Laporan pelanggaran pengguna (pemerasan/penyalahgunaan) pada klaim.
 class UserAbuseReport {
   final String id;
   final String claimId;

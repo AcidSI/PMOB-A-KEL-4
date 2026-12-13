@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 
 import 'package:find_it/core/widgets/app_snackbar.dart';
+import 'package:find_it/core/widgets/server_config_sheet.dart';
 import 'package:find_it/core/data/app_data.dart';
 import 'package:find_it/core/data/item_repository.dart';
+import 'package:find_it/core/services/api_client.dart';
 import 'package:find_it/modules/reporting/domain/report_rules.dart';
 import 'package:find_it/modules/matching_claim/models/claim.dart';
 import 'package:find_it/core/models/item.dart';
@@ -22,14 +24,6 @@ import 'package:find_it/modules/auth_profile/widgets/profile_sheets.dart';
 import 'package:find_it/modules/reporting/widgets/report_components.dart';
 import 'package:find_it/modules/reporting/widgets/report_theme.dart';
 
-/// Halaman Akun / Profil.
-///
-/// Susunan: header hijau → kartu identitas + ringkasan angka →
-/// menu akun (Laporan saya, Draf, Klaim & matching) → pengaturan
-/// (notifikasi, privasi, bantuan, keluar) → versi aplikasi.
-///
-/// Tampilan ada di `lib/widgets/profile/`; layar ini hanya berisi
-/// pengambilan data, state kecil, dan navigasi.
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({
     super.key,
@@ -59,12 +53,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   String? get _userId => AppSession.userId;
 
-  // ---------------------------------------------------------------- Data
-
   List<Item> get _myReports => _repository.ownedBy(_userId);
 
-  /// Laporan yang selesai karena barang kembali ke pemiliknya
-  /// (bukan ditutup manual oleh pelapor).
   int get _returnedCount => _myReports
       .where(
         (item) => item.status == ReportStatus.resolved && !item.isClosedByOwner,
@@ -90,13 +80,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
         .length;
   }
 
-  /// Jenis draf yang tersimpan: false = Hilang, true = Ditemukan.
   List<bool> get _draftTypes => [
     for (final isFound in const [false, true])
       if (AppData.reportDrafts.read(isFound: isFound) != null) isFound,
   ];
-
-  // ------------------------------------------------------------- Aksi
 
   void _refresh() {
     if (mounted) setState(() {});
@@ -160,7 +147,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
           : await _avatarService.pick(
               fromCamera: action == AvatarAction.camera,
             );
-      // Batal memilih foto → tidak ada perubahan.
       if (photo == null && action != AvatarAction.remove) return;
       final updated = await _auth.updateAvatar(account.id, photo);
       if (!mounted) return;
@@ -212,7 +198,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
       _showSnack('Belum ada draf laporan.');
       return;
     }
-    // Dua draf (Hilang & Ditemukan) → pilih dulu yang mana.
     final isFound = drafts.length == 1
         ? drafts.first
         : await showReportTypePicker(context);
@@ -240,7 +225,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     await _openReportForm(isFound);
   }
 
-  /// Form Modul 1 otomatis memuat draf jenis yang sama bila ada.
   Future<void> _openReportForm(bool isFound) async {
     final item = await Navigator.pushNamed<Item>(
       context,
@@ -308,6 +292,8 @@ class _ProfileScreenState extends State<ProfileScreen> {
   Future<void> _signOut() async {
     final confirmed = await confirmSignOut(context);
     if (!mounted || !confirmed) return;
+    await ApiClient.instance.logout();
+    if (!mounted) return;
     AppData.reportDrafts
       ..clear(isFound: false)
       ..clear(isFound: true);
@@ -334,8 +320,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
 
   void _showSnack(String message, {AppSnackType? type}) =>
       AppSnack.show(context, message, type: type);
-
-  // --------------------------------------------------------------- Build
 
   @override
   Widget build(BuildContext context) {
@@ -449,6 +433,28 @@ class _ProfileScreenState extends State<ProfileScreen> {
             onChanged: _toggleMatchAlerts,
             activeTrackColor: ReportColors.green,
           ),
+        ),
+        ValueListenableBuilder<String>(
+          valueListenable: ApiClient.instance.baseUrlNotifier,
+          builder: (context, url, _) {
+            return ProfileMenuTile(
+              key: const Key('profile-server-config'),
+              icon: url.isNotEmpty
+                  ? Icons.cloud_done_outlined
+                  : Icons.cloud_off_outlined,
+              title: 'Server Backend',
+              subtitle: url.isNotEmpty ? url : 'Mode lokal (SQLite perangkat)',
+              tone: ProfileTileTone.neutral,
+              onTap: () async {
+                final changed = await showServerConfigSheet(context);
+                if (changed == true && ApiClient.instance.isConfigured) {
+                  await _repository.fetchItems(viewerId: _userId);
+                  await _matchingService.syncFromServer();
+                  _refresh();
+                }
+              },
+            );
+          },
         ),
         ProfileMenuTile(
           key: const Key('profile-change-password'),

@@ -2,7 +2,7 @@ import 'package:find_it/modules/auth_profile/domain/auth_rules.dart';
 import 'package:find_it/modules/reporting/domain/report_rules.dart';
 
 class Validators {
-  Validators._(); // Private constructor to prevent instantiation
+  Validators._();
 
   static String? requiredField(
     String? value, {
@@ -24,22 +24,15 @@ class Validators {
     return null;
   }
 
-  // ---------------------------------------------------- Auth & Profil
-  // Aturan lengkap ada di AuthRules (modules/auth_profile/domain).
-
-  /// Identitas Masuk: email kampus, NIM (10 digit), atau NIP (18 digit).
   static String? institutionalEmailOrNip(String? value) =>
       AuthRules.validateLoginIdentity(value);
 
-  /// Kata sandi di halaman Masuk: cukup wajib diisi.
   static String? loginPassword(String? value) =>
       AuthRules.validateLoginPassword(value);
 
-  /// Kata sandi baru (daftar / ganti / atur ulang).
   static String? newPassword(String? value, {String? email, String? campusId}) =>
       AuthRules.validateNewPassword(value, email: email, campusId: campusId);
 
-  /// Aturan lama (minimal 8 karakter); dipertahankan untuk kompatibilitas.
   static String? password(String? value) {
     if (value == null || value.isEmpty) return 'Password wajib diisi';
     if (value.length < 8) return 'Password minimal 8 karakter';

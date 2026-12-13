@@ -4,12 +4,6 @@ import 'package:find_it/modules/reporting/domain/report_rules.dart';
 import 'package:find_it/modules/reporting/models/report_photo_entry.dart';
 import 'package:find_it/modules/reporting/widgets/report_theme.dart';
 
-/// Grid foto laporan: maksimal 3 foto + petak tambah (kamera/galeri),
-/// tombol hapus, dan tombol samarkan per foto.
-///
-/// [dark] dipakai untuk laporan Found (kartu hijau tua di atas form).
-/// [statusText] menampilkan hasil cek foto kamera, mis. "Diambil 2 menit
-/// lalu · 40 m dari titik laporan".
 class ReportPhotoSection extends StatelessWidget {
   const ReportPhotoSection({
     super.key,
@@ -32,13 +26,10 @@ class ReportPhotoSection extends StatelessWidget {
   final ValueChanged<int> onRemove;
   final ValueChanged<int> onBlur;
 
-  /// Cadangan galeri untuk laporan Found (kamera tidak tersedia / barang
-  /// sudah dititipkan). Null = tautan tidak ditampilkan.
   final VoidCallback? onAddFromGallery;
   final bool dark;
   final String? statusText;
 
-  /// True bila foto hampir atau sudah melewati batas waktu (FR-R11).
   final bool statusIsWarning;
 
   Color get _muted => dark ? ReportColors.onDeepMuted : ReportColors.muted;

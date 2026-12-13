@@ -6,15 +6,8 @@ import 'package:flutter/material.dart';
 
 import 'package:find_it/modules/reporting/services/image_processor.dart';
 
-/// Warna penutup area yang disamarkan.
 const Color redactionColor = Color(0xFF1F2A28);
 
-/// Menggambar ulang [image] pada [canvas] (ukuran asli gambar) lalu menutup
-/// setiap area di [rects] (koordinat piksel gambar) dengan kotak pekat.
-///
-/// Kotak pekat dipakai, bukan blur, karena angka dan huruf yang hanya
-/// dikaburkan kadang masih bisa ditebak atau dipulihkan. Kotak tidak
-/// menyisakan informasi apa pun dari area di bawahnya.
 void paintImageWithRedaction(Canvas canvas, ui.Image image, List<Rect> rects) {
   canvas.drawImage(image, Offset.zero, Paint());
   final radius = Radius.circular(math.max(image.width, image.height) / 200);
@@ -27,10 +20,6 @@ void paintImageWithRedaction(Canvas canvas, ui.Image image, List<Rect> rects) {
   }
 }
 
-/// Alat manual untuk menyamarkan data sensitif pada foto (FR-R07).
-/// Pengguna menggeser jari untuk menandai kotak area yang ditutup; hasilnya
-/// dikembalikan sebagai JPEG ≤ 2 MB lewat `Navigator.pop`. File asli tidak
-/// disimpan.
 class BlurEditorScreen extends StatefulWidget {
   final Uint8List imageBytes;
   const BlurEditorScreen({super.key, required this.imageBytes});
@@ -41,7 +30,7 @@ class BlurEditorScreen extends StatefulWidget {
 
 class _BlurEditorScreenState extends State<BlurEditorScreen> {
   ui.Image? _image;
-  final List<Rect> _rects = []; // koordinat piksel gambar
+  final List<Rect> _rects = [];
   Offset? _dragStart;
   Offset? _dragCurrent;
   bool _saving = false;
@@ -74,7 +63,6 @@ class _BlurEditorScreenState extends State<BlurEditorScreen> {
     }
   }
 
-  // Tata letak gambar di dalam area layar (BoxFit.contain).
   ({Offset offset, double scale}) _layout(Size area, ui.Image image) {
     final scale = math.min(area.width / image.width, area.height / image.height);
     final shown = Size(image.width * scale, image.height * scale);
@@ -104,7 +92,7 @@ class _BlurEditorScreenState extends State<BlurEditorScreen> {
     final image = _image;
     if (image == null || _saving) return;
     if (_rects.isEmpty) {
-      Navigator.pop(context); // tidak ada perubahan
+      Navigator.pop(context);
       return;
     }
     setState(() {

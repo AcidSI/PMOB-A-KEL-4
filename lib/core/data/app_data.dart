@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:find_it/core/data/item_repository.dart';
 import 'package:find_it/core/data/local_database.dart';
+import 'package:find_it/core/services/api_client.dart';
 import 'package:find_it/core/services/app_session.dart';
 import 'package:find_it/core/services/secure_session_storage.dart';
 import 'package:find_it/modules/auth_profile/data/auth_repository.dart';
@@ -13,7 +14,6 @@ import 'package:find_it/services/local_notification_service.dart';
 class AppData {
   AppData._();
 
-  // Modul Auth & Profil
   static final AuthRepository auth = AuthRepository.seeded();
 
   static final ItemRepository repository = ItemRepository();
@@ -21,7 +21,6 @@ class AppData {
     items: repository.items,
   );
 
-  // Modul 1
   static final ReportNotificationService reportNotifications =
       ReportNotificationService();
   static final ReportDraftStore reportDrafts = ReportDraftStore(
@@ -32,9 +31,6 @@ class AppData {
 
   static bool _initialized = false;
 
-  /// Menginisialisasi penyimpanan lokal SQLite (`sqflite`), memulihkan sesi
-  /// dari `flutter_secure_storage`, dan menghubungkan notifikasi lokal untuk
-  /// Modul 1, 2, dan 3.
   static Future<void> init({
     LocalNotificationService? localNotifications,
   }) async {
@@ -43,8 +39,8 @@ class AppData {
 
     final db = LocalDatabase.instance;
     await db.init();
+    await ApiClient.instance.init();
 
-    // 1. Muat ulang data lokal dari SQLite bila tersedia.
     if (db.isReady) {
       final savedUsers = await db.loadUsers();
       auth.hydrateAccounts(savedUsers);
@@ -67,25 +63,31 @@ class AppData {
       );
     }
 
-    // 2. Pulihkan sesi login terenkripsi dari flutter_secure_storage.
     final savedEmail = await SecureSessionStorage.instance.readSessionEmail();
     if (savedEmail != null && savedEmail.isNotEmpty) {
-      final account = auth.accountByEmail(savedEmail);
+      var account = auth.accountByEmail(savedEmail);
       if (account != null) {
+        final serverUserId =
+            await SecureSessionStorage.instance.readServerUserId();
+        if (serverUserId != null && serverUserId.isNotEmpty) {
+          account = account.copyWith(serverId: serverUserId);
+        }
         final accessToken =
             await SecureSessionStorage.instance.readAccessToken();
         final refreshToken =
             await SecureSessionStorage.instance.readRefreshToken();
+        final sessionId =
+            await SecureSessionStorage.instance.readSessionId();
         AppSession.start(
           account,
           accessToken: accessToken,
           refreshToken: refreshToken,
+          sessionId: sessionId,
           persist: false,
         );
       }
     }
 
-    // 3. Hubungkan write-through ke SQLite & gateway notifikasi lokal.
     auth.onAccountPersisted = (account, password) {
       unawaited(db.saveUser(account, password));
     };
@@ -110,9 +112,6 @@ class AppData {
       unawaited(db.saveAbuseReport(report));
     };
 
-    // Segarkan daftar kecocokan awal setelah data terhidrasi sebelum
-    // memasang listener notifikasi sistem agar tidak memicu pop-up berulang
-    // untuk data bawaan setiap kali aplikasi baru dibuka.
     matchingService.refreshMatches();
 
     if (localNotifications != null) {

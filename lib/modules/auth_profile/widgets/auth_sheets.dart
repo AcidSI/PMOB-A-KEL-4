@@ -9,9 +9,6 @@ import 'package:find_it/modules/auth_profile/domain/auth_rules.dart';
 import 'package:find_it/modules/auth_profile/models/user_account.dart';
 import 'package:find_it/modules/auth_profile/widgets/auth_components.dart';
 
-/// Lembar bawah alur akun: lupa kata sandi, verifikasi email, dan ganti
-/// kata sandi.
-
 Future<T?> _showAuthSheet<T>(BuildContext context, Widget child) {
   return showModalBottomSheet<T>(
     context: context,
@@ -63,8 +60,6 @@ class _SheetTitle extends StatelessWidget {
   }
 }
 
-// ===================================================== Lupa kata sandi
-
 Future<void> showForgotPasswordSheet(
   BuildContext context, {
   required AuthRepository repository,
@@ -91,16 +86,23 @@ class _ForgotPasswordSheet extends StatefulWidget {
 
 class _ForgotPasswordSheetState extends State<_ForgotPasswordSheet> {
   final _formKey = GlobalKey<FormState>();
+  final _resetFormKey = GlobalKey<FormState>();
   late final _emailController = TextEditingController(
     text: widget.initialEmail,
   );
+  final _otpController = TextEditingController();
+  final _newPasswordController = TextEditingController();
   bool _busy = false;
   bool _sent = false;
+  bool _done = false;
+  bool _obscureNew = true;
   String? _error;
 
   @override
   void dispose() {
     _emailController.dispose();
+    _otpController.dispose();
+    _newPasswordController.dispose();
     super.dispose();
   }
 
@@ -120,29 +122,111 @@ class _ForgotPasswordSheetState extends State<_ForgotPasswordSheet> {
     }
   }
 
+  Future<void> _confirmReset() async {
+    if (!_resetFormKey.currentState!.validate()) return;
+    final otp = _otpController.text.trim();
+    if (!RegExp(r'^\d{6}$').hasMatch(otp)) {
+      setState(() => _error = 'Masukkan 6 digit kode OTP dari email.');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    try {
+      await widget.repository.confirmPasswordReset(
+        email: _emailController.text,
+        otp: otp,
+        newPassword: _newPasswordController.text,
+      );
+      if (mounted) setState(() => _done = true);
+    } on AuthException catch (e) {
+      if (mounted) setState(() => _error = e.message);
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    if (_sent) {
+    if (_done) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           const Icon(
-            Icons.mark_email_read_outlined,
+            Icons.check_circle_outline_rounded,
             size: 48,
             color: BrandColors.green,
           ),
           const SizedBox(height: 12),
-          _SheetTitle(
-            'Cek email kampusmu',
-            'Jika ${AuthRules.normalizeEmail(_emailController.text)} '
-                'terdaftar, tautan untuk membuat kata sandi baru sudah '
-                'dikirim. Tautan berlaku 30 menit. Periksa juga folder spam.',
+          const _SheetTitle(
+            'Kata sandi diperbarui',
+            'Kata sandi barumu sudah aktif. Silakan masuk kembali dengan '
+                'kata sandi yang baru.',
           ),
           BrandPrimaryButton(
             label: 'Kembali ke Masuk',
             onPressed: () => Navigator.pop(context),
           ),
         ],
+      );
+    }
+    if (_sent) {
+      return Form(
+        key: _resetFormKey,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _SheetTitle(
+              'Masukkan kode OTP',
+              'Jika ${AuthRules.normalizeEmail(_emailController.text)} '
+                  'terdaftar, kode OTP 6 digit telah dikirim (berlaku 15 menit). '
+                  'Periksa kotak masuk atau folder Spam.',
+            ),
+            AuthLabeledField(
+              label: 'Kode OTP (6 digit)',
+              child: TextFormField(
+                controller: _otpController,
+                enabled: !_busy,
+                keyboardType: TextInputType.number,
+                maxLength: 6,
+                decoration: brandInputDecoration(
+                  hint: '6 digit dari email',
+                  icon: Icons.pin_outlined,
+                ),
+              ),
+            ),
+            AuthLabeledField(
+              label: 'Kata sandi baru',
+              child: TextFormField(
+                controller: _newPasswordController,
+                enabled: !_busy,
+                obscureText: _obscureNew,
+                validator: (v) => AuthRules.validateNewPassword(
+                  v,
+                  email: _emailController.text,
+                ),
+                decoration: brandInputDecoration(
+                  hint: 'Minimal 8 karakter (huruf & angka)',
+                  icon: Icons.lock_outline_rounded,
+                  suffix: PasswordVisibilityToggle(
+                    obscured: _obscureNew,
+                    onPressed: () => setState(() => _obscureNew = !_obscureNew),
+                  ),
+                ),
+              ),
+            ),
+            if (_error != null) ...[
+              AuthErrorBanner(message: _error!),
+              const SizedBox(height: 12),
+            ],
+            BrandPrimaryButton(
+              label: 'Simpan kata sandi baru',
+              busy: _busy,
+              onPressed: _confirmReset,
+            ),
+          ],
+        ),
       );
     }
     return Form(
@@ -152,8 +236,8 @@ class _ForgotPasswordSheetState extends State<_ForgotPasswordSheet> {
         children: [
           const _SheetTitle(
             'Lupa kata sandi?',
-            'Masukkan email kampus yang terdaftar. Kami kirim tautan untuk '
-                'membuat kata sandi baru.',
+            'Masukkan email kampus yang terdaftar. Kami kirim kode OTP 6 digit '
+                'untuk membuat kata sandi baru.',
           ),
           AuthLabeledField(
             label: 'Email kampus',
@@ -181,7 +265,7 @@ class _ForgotPasswordSheetState extends State<_ForgotPasswordSheet> {
           ],
           BrandPrimaryButton(
             key: const Key('forgot-submit'),
-            label: 'Kirim tautan',
+            label: 'Kirim kode OTP',
             busy: _busy,
             onPressed: _submit,
           ),
@@ -191,9 +275,6 @@ class _ForgotPasswordSheetState extends State<_ForgotPasswordSheet> {
   }
 }
 
-// =================================================== Verifikasi email
-
-/// Mengembalikan akun terbaru bila status verifikasi berubah.
 Future<UserAccount?> showVerifyEmailSheet(
   BuildContext context, {
   required AuthRepository repository,
@@ -317,9 +398,6 @@ class _VerifyEmailSheetState extends State<_VerifyEmailSheet> {
   }
 }
 
-// ==================================================== Ganti kata sandi
-
-/// Mengembalikan true bila kata sandi berhasil diganti.
 Future<bool> showChangePasswordSheet(
   BuildContext context, {
   required AuthRepository repository,

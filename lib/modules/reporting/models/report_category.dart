@@ -1,15 +1,10 @@
-/// Kategori baku laporan (PRD 2.2). Nantinya dimuat dari database sehingga
-/// dapat diubah tanpa merilis ulang aplikasi (FR-R12); untuk sementara disimpan
-/// sebagai seed lokal dengan bentuk yang sama.
 class ReportCategory {
   final String id;
   final String name;
   final String examples;
 
-  /// Kata kunci untuk menyarankan kategori dari nama barang.
   final List<String> keywords;
 
-  /// Kategori yang rawan memuat nama/nomor pada foto atau judul (FR-R07).
   final bool isSensitive;
 
   const ReportCategory({
@@ -21,8 +16,6 @@ class ReportCategory {
   });
 }
 
-/// Pasangan kategori yang saling terkait beserta pengali skor matching
-/// (PRD 2.2). Titik awal saja; pemegang Modul 3 yang mengkalibrasi.
 class CategoryRelation {
   final String categoryA;
   final String categoryB;
@@ -110,7 +103,6 @@ class ReportCategories {
     ),
   ];
 
-  /// Relasi awal dari contoh di PRD 2.2 (pengali ×0,8).
   static const List<CategoryRelation> relations = [
     CategoryRelation('Dompet & Kartu', 'Tas & Ransel', 0.8),
     CategoryRelation('Elektronik', 'Tas & Ransel', 0.8),
@@ -127,9 +119,6 @@ class ReportCategories {
 
   static bool isSensitiveName(String? name) => byName(name)?.isSensitive ?? false;
 
-  /// Menyarankan kategori dari nama barang berdasarkan kata kunci. Kata
-  /// pertama yang dikenali menang, jadi "tas laptop" → Tas & Ransel.
-  /// Null bila tidak ada kata yang dikenali.
   static ReportCategory? suggestFor(String name) {
     final words = name
         .toLowerCase()
@@ -145,8 +134,6 @@ class ReportCategories {
     return null;
   }
 
-  /// Memetakan kategori lama (4 pilihan) ke kategori baku agar data lama tidak
-  /// rusak.
   static String fromLegacy(String legacy) {
     return switch (legacy) {
       'Elektronik' => 'Elektronik',

@@ -106,7 +106,6 @@ void main() {
     });
 
     test('lokasi foto â‰¤ 500 m dari titik laporan', () {
-      // Â±0,01Â° lintang â‰ˆ 1,1 km.
       expect(
         ReportRules.validateFoundPhoto(
           takenAt: now,

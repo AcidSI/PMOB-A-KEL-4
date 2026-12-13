@@ -13,17 +13,6 @@ import 'package:find_it/modules/location_discovery/utils/campus_locations.dart';
 import 'package:find_it/core/widgets/item_visuals.dart';
 import 'package:find_it/core/widgets/state_views.dart';
 
-/// Screen Peta Interaktif & Eksplorasi Laporan Kampus Unand (Modul 2: Location & Discovery)
-/// Mengimplementasikan PRD v1.1:
-/// - FR-L01: Pembacaan sensor GPS perangkat pengguna & fallback titik gedung
-/// - FR-L02: Visualisasi peta kampus Universitas Andalas (flutter_map + OpenStreetMap)
-///           dengan marker penanda Lost (Merah) dan Found (Hijau)
-/// - FR-L03: Daftar laporan barang yang terintegrasi di peta (terbaru lebih dulu)
-/// - FR-L04: Pencarian kata kunci akurat (word-boundary matching bebas salah sub-string)
-/// - FR-L05: Filter laporan berdasarkan jenis (Lost vs Found) dan 10 Kategori Baku
-/// - FR-L06: Notifikasi banner deteksi barang dalam radius lokasi pengguna
-/// - FR-L07: Pilihan radius notifikasi (200 m / 500 m / 1.000 m)
-/// - FR-L08: Opsi moderasi komunitas / laporkan konten mencurigakan
 class MapDiscoveryScreen extends StatefulWidget {
   final ItemRepository? repository;
   final Item? initialSelectedItem;
@@ -40,12 +29,10 @@ class MapDiscoveryScreen extends StatefulWidget {
 
 class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
     with TickerProviderStateMixin {
-  // ─── Theme Colors ────────────────────────────────────────────────────────
   static const Color _primaryGreen = Color(0xFF045436);
   static const Color _lostRed = Color(0xFFEF4444);
   static const Color _foundGreen = Color(0xFF045436);
 
-  // 10 Kategori Baku PRD v1.1
   static const List<String> _bakuCategories = [
     'Semua',
     'Dompet & Kartu',
@@ -60,7 +47,6 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
     'Lainnya',
   ];
 
-  // ─── Controllers & Services ──────────────────────────────────────────────
   late final ItemRepository _repository;
   final LocationService _locationService = const LocationService();
   final MapController _mapController = MapController();
@@ -69,21 +55,17 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
   final DraggableScrollableController _sheetController =
       DraggableScrollableController();
 
-  // ─── State Variables ─────────────────────────────────────────────────────
   bool _isLoading = true;
   List<Item> _allItems = [];
 
-  // Filter State (FR-L04, FR-L05, FR-L07)
   String _searchQuery = '';
-  String _selectedTypeFilter = 'Semua'; // 'Semua', 'Kehilangan', 'Ditemukan'
+  String _selectedTypeFilter = 'Semua';
   String _selectedCategoryFilter = 'Semua';
   bool _onlyNearbyFilter = false;
-  double _selectedRadiusMeters = 500.0; // FR-L07: 200m, 500m (default), 1000m
+  double _selectedRadiusMeters = 500.0;
 
-  // Selected Item for Preview Popup
   Item? _selectedItem;
 
-  // GPS User Location State (FR-L01, FR-L06)
   LatLng? _userLocation;
   bool _isLocatingUser = false;
   List<Item> _nearbyItems = [];
@@ -91,10 +73,8 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
   bool _showNearbyBanner = false;
   Timer? _nearbyBannerTimer;
 
-  // Sheet Height Tracker for Full-Screen Search View (Poin 3)
   double _currentSheetSize = 0.32;
 
-  // ─── Lifecycle ───────────────────────────────────────────────────────────
   @override
   void initState() {
     super.initState();
@@ -127,17 +107,14 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
   Future<void> _initDataAndLocation() async {
     await _loadItems();
 
-    // Poin 2: Jika dipanggil dari DetailScreen untuk melihat lokasi barang tertentu,
-    // utamakan kamera fokus ke barang tersebut dan JANGAN ditimpa oleh GPS pengguna!
     if (_selectedItem != null) {
       final pos = _getItemLatLng(_selectedItem!);
       _animatedMapMove(pos, 17.5);
     }
 
-    // Auto-detect GPS perangkat di latar belakang
     await _detectUserLocation(
       showFeedbackOnError: false,
-      shouldMoveCamera: _selectedItem == null, // Jangan geser kamera jika barang sudah dipilih
+      shouldMoveCamera: _selectedItem == null,
     );
   }
 
@@ -165,7 +142,6 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
     }
   }
 
-  // ─── GPS & Location Logic (FR-L01, FR-L06, FR-L07) ───────────────────────
   Future<void> _detectUserLocation({
     bool showFeedbackOnError = true,
     bool shouldMoveCamera = true,
@@ -191,12 +167,10 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
 
       _updateNearbyItems(pos);
 
-      // Poin 2: Hanya geser kamera ke posisi user jika diminta dan tidak sedang menyorot barang
       if (shouldMoveCamera && _selectedItem == null) {
         _animatedMapMove(pos, 17.0);
       }
 
-      // Poin 1 (FR-L06): Tampilkan banner notifikasi radius mandiri tanpa SnackBar yang ngestuck
       if (_nearbyItems.isNotEmpty && !_hasPromptedNearbyAlert) {
         _hasPromptedNearbyAlert = true;
         setState(() {
@@ -241,7 +215,6 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
     );
   }
 
-  // ─── Smooth Map Camera Animation ─────────────────────────────────────────
   void _animatedMapMove(LatLng destLocation, double destZoom) {
     final camera = _mapController.camera;
     final latTween = Tween<double>(
@@ -284,34 +257,27 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
     animationController.forward();
   }
 
-  // ─── Filter & Search Engine (Poin 4: Word-Boundary Match) ────────────────
   List<Item> get _filteredItems {
     final rawQuery = _searchQuery.trim().toLowerCase();
 
     return _allItems.where((item) {
-      // 1. Type Filter (Lost vs Found)
       if (_selectedTypeFilter == 'Kehilangan' && item.isFound) return false;
       if (_selectedTypeFilter == 'Ditemukan' && !item.isFound) return false;
 
-      // 2. Category Filter (10 Kategori Baku)
       if (_selectedCategoryFilter != 'Semua') {
         final itemCat = item.category.toLowerCase();
         final selCat = _selectedCategoryFilter.toLowerCase();
-        // Toleran terhadap mapping kategori pendek/panjang
         if (!itemCat.contains(selCat) && !selCat.contains(itemCat)) {
           return false;
         }
       }
 
-      // 3. Radius Filter (FR-L06 & FR-L07: 200m / 500m / 1000m)
       if (_onlyNearbyFilter && _userLocation != null) {
         final itemPos = _getItemLatLng(item);
         final dist = _locationService.distanceBetween(_userLocation!, itemPos);
         if (dist > _selectedRadiusMeters) return false;
       }
 
-      // 4. Poin 4: Mesin Pencarian Kata Kunci dengan Word-Boundary Regex
-      // Menghindari bug sub-string (misal "tas" mencocokkan "universitas" atau "fakultas")
       if (rawQuery.isNotEmpty) {
         final tokens = rawQuery
             .split(RegExp(r'\s+'))
@@ -319,7 +285,6 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
             .toList();
 
         for (final token in tokens) {
-          // Token harus diawali batas kata (word boundary \b)
           final regex = RegExp(r'\b' + RegExp.escape(token), caseSensitive: false);
 
           final matchesName = regex.hasMatch(item.nameItem);
@@ -370,7 +335,6 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
     );
   }
 
-  // ─── Poin 3: Expand / Collapse Bottom Sheet ──────────────────────────────
   void _expandSheetToFull() {
     if (_sheetController.isAttached) {
       _sheetController.animateTo(
@@ -392,7 +356,6 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
     }
   }
 
-  // ─── FR-L08: Dialog Laporkan Konten (Abuse Report) ────────────────────────
   Future<void> _showReportAbuseDialog(Item item) async {
     final confirmed = await showDialog<bool>(
       context: context,
@@ -437,17 +400,14 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
     }
   }
 
-  // ─── Build UI ────────────────────────────────────────────────────────────
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: const Color(0xFFF1F5F9),
       body: Stack(
         children: [
-          // 1. Peta Interaktif (FR-L02)
           _buildMap(),
 
-          // 2. Header Atas
           Positioned(
             top: 0,
             left: 0,
@@ -455,7 +415,6 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
             child: _buildTopHeader(),
           ),
 
-          // Poin 1 (FR-L06): Banner Notifikasi Radius Mengambang Mandiri (Tidak Ngestuck)
           Positioned(
             top: 0,
             left: 0,
@@ -463,7 +422,6 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
             child: _buildNearbyBanner(),
           ),
 
-          // 3. Kontrol Peta Mengambang (Hanya tampil jika sheet tidak menutup penuh layar)
           if (_currentSheetSize < 0.75)
             Positioned(
               right: 16,
@@ -471,7 +429,6 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
               child: _buildMapControls(),
             ),
 
-          // 4. Kartu Preview Marker Terpilih
           if (_selectedItem != null && _currentSheetSize < 0.50)
             Positioned(
               left: 16,
@@ -480,10 +437,8 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
               child: _buildSelectedItemPreviewCard(_selectedItem!),
             ),
 
-          // 5. Draggable Bottom Sheet (Poin 3: Dapat menutupi peta penuh untuk kenyamanan pencarian)
           _buildDraggableBottomSheet(),
 
-          // 6. Loading View
           if (_isLoading)
             Positioned.fill(
               child: Container(
@@ -496,7 +451,6 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
     );
   }
 
-  // ─── Widget: Interactive Map ─────────────────────────────────────────────
   Widget _buildMap() {
     final itemsToRender = _filteredItems;
     final initialCenter = _selectedItem != null
@@ -521,14 +475,12 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
         },
       ),
       children: [
-        // OpenStreetMap Tile Layer (PRD v1.1)
         TileLayer(
           urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
           userAgentPackageName: 'id.ac.unand.find_it',
           maxZoom: 19,
         ),
 
-        // Marker Posisi GPS Pengguna (FR-L01)
         if (_userLocation != null)
           MarkerLayer(
             markers: [
@@ -541,7 +493,6 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
             ],
           ),
 
-        // Marker Laporan Lost & Found (FR-L02)
         MarkerLayer(
           markers: itemsToRender.map((item) {
             final isSelected = _selectedItem?.id == item.id;
@@ -561,7 +512,6 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
     );
   }
 
-  // ─── Widget: Custom Item Pin on Map ──────────────────────────────────────
   Widget _buildItemMapPin(Item item, {required bool isSelected}) {
     final pinColor = item.isFound ? _foundGreen : _lostRed;
 
@@ -607,7 +557,6 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
     );
   }
 
-  // ─── Widget: User Location Marker ────────────────────────────────────────
   Widget _buildUserLocationMarker() {
     return Stack(
       alignment: Alignment.center,
@@ -640,7 +589,6 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
     );
   }
 
-  // ─── Poin 1: Banner Notifikasi Radius (Auto-Dismiss, Tidak Ngestuck) ─────
   Widget _buildNearbyBanner() {
     if (!_showNearbyBanner || _nearbyItems.isEmpty) {
       return const SizedBox.shrink();
@@ -722,7 +670,6 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
     );
   }
 
-  // ─── Widget: Top Header Bar ──────────────────────────────────────────────
   Widget _buildTopHeader() {
     return SafeArea(
       child: Padding(
@@ -796,7 +743,6 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
     );
   }
 
-  // ─── Widget: Floating Map Controls ───────────────────────────────────────
   Widget _buildMapControls() {
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -808,7 +754,7 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
           tooltip: 'Lokasi Saya (GPS)',
           onPressed: () => _detectUserLocation(
             showFeedbackOnError: true,
-            shouldMoveCamera: true, // Manual tap: geser kamera ke posisi user
+            shouldMoveCamera: true,
           ),
           child: _isLocatingUser
               ? const SizedBox(
@@ -861,7 +807,6 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
     );
   }
 
-  // ─── Widget: Selected Marker Quick Preview Card ──────────────────────────
   Widget _buildSelectedItemPreviewCard(Item item) {
     final statusColor = item.isFound ? _foundGreen : _lostRed;
     final itemLatLng = _getItemLatLng(item);
@@ -956,25 +901,39 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
                   const SizedBox(height: 8),
                   Row(
                     children: [
-                      Text(
-                        item.category,
-                        style: GoogleFonts.poppins(
-                          fontSize: 10,
-                          color: Colors.grey.shade500,
+                      Expanded(
+                        child: Text(
+                          item.category,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.poppins(
+                            fontSize: 10,
+                            color: Colors.grey.shade500,
+                          ),
                         ),
                       ),
-                      const Spacer(),
-                      // FR-L08: Tombol Laporkan Konten
+                      const SizedBox(width: 4),
                       IconButton(
                         tooltip: 'Laporkan Laporan (Anti-scam)',
-                        icon: const Icon(Icons.flag_outlined, size: 18, color: Colors.grey),
+                        visualDensity: VisualDensity.compact,
+                        padding: EdgeInsets.zero,
+                        constraints: const BoxConstraints(
+                          minWidth: 30,
+                          minHeight: 30,
+                        ),
+                        icon: const Icon(
+                          Icons.flag_outlined,
+                          size: 17,
+                          color: Colors.grey,
+                        ),
                         onPressed: () => _showReportAbuseDialog(item),
                       ),
+                      const SizedBox(width: 4),
                       FilledButton(
                         style: FilledButton.styleFrom(
                           backgroundColor: _primaryGreen,
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 12,
+                            horizontal: 10,
                             vertical: 6,
                           ),
                           minimumSize: Size.zero,
@@ -994,7 +953,11 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
                 ],
               ),
             ),
+            const SizedBox(width: 2),
             IconButton(
+              visualDensity: VisualDensity.compact,
+              padding: EdgeInsets.zero,
+              constraints: const BoxConstraints(minWidth: 28, minHeight: 28),
               icon: const Icon(Icons.close, size: 18),
               onPressed: () => setState(() => _selectedItem = null),
             ),
@@ -1004,7 +967,6 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
     );
   }
 
-  // ─── Widget: Draggable Bottom Sheet (Poin 3: Fullscreen Search Support) ───
   Widget _buildDraggableBottomSheet() {
     final filteredItems = _filteredItems;
     final isExpandedFull = _currentSheetSize >= 0.85;
@@ -1013,7 +975,7 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
       controller: _sheetController,
       initialChildSize: 0.32,
       minChildSize: 0.12,
-      maxChildSize: 1.0, // Poin 3: Bisa full 100% menutupi peta agar leluasa
+      maxChildSize: 1.0,
       snap: true,
       snapSizes: const [0.12, 0.32, 0.65, 1.0],
       builder: (context, scrollController) {
@@ -1032,12 +994,10 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
           child: CustomScrollView(
             controller: scrollController,
             slivers: [
-              // Header Sheet, Search Bar, & Filter
               SliverToBoxAdapter(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    // Handle Bar & Tombol Toggle View Peta
                     Center(
                       child: Container(
                         margin: const EdgeInsets.only(top: 10, bottom: 6),
@@ -1050,7 +1010,6 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
                       ),
                     ),
 
-                    // Baris Aksi Pencarian (Search Input & Tombol Fullscreen/Collapse Peta)
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       child: Row(
@@ -1060,7 +1019,6 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
                               controller: _searchController,
                               focusNode: _searchFocusNode,
                               onTap: () {
-                                // Poin 3: Saat user mengetuk input pencarian, otomatis perluas sheet
                                 if (_currentSheetSize < 0.65) {
                                   _expandSheetToFull();
                                 }
@@ -1095,7 +1053,6 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
                             ),
                           ),
                           const SizedBox(width: 8),
-                          // Poin 3: Tombol Beralih Mode Peta vs Pencarian Penuh
                           Material(
                             color: const Color(0xFFF1F5F9),
                             borderRadius: BorderRadius.circular(14),
@@ -1122,7 +1079,6 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
 
                     const SizedBox(height: 10),
 
-                    // Filter Types: Semua, Kehilangan, Ditemukan (FR-L05)
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       child: _buildTypeFilterRow(),
@@ -1130,12 +1086,10 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
 
                     const SizedBox(height: 8),
 
-                    // Filter 10 Kategori Baku PRD v1.1
                     _buildCategoryFilterList(),
 
                     const SizedBox(height: 8),
 
-                    // Baris Informasi Hasil & Pengaturan Radius (FR-L06, FR-L07)
                     Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       child: Row(
@@ -1149,7 +1103,6 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
                             ),
                           ),
                           const Spacer(),
-                          // Pilihan Radius FR-L07: 200m / 500m / 1000m
                           if (_userLocation != null)
                             PopupMenuButton<double>(
                               tooltip: 'Pilih Radius Notifikasi',
@@ -1229,7 +1182,6 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
                 ),
               ),
 
-              // Item List or Empty View (FR-L03)
               if (filteredItems.isEmpty)
                 SliverFillRemaining(
                   hasScrollBody: false,
@@ -1266,7 +1218,6 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
     );
   }
 
-  // ─── Widget: Filter Jenis (Semua / Kehilangan / Ditemukan) ────────────────
   Widget _buildTypeFilterRow() {
     const types = ['Semua', 'Kehilangan', 'Ditemukan'];
 
@@ -1309,7 +1260,6 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
     );
   }
 
-  // ─── Widget: Filter 10 Kategori Baku Horizontal ──────────────────────────
   Widget _buildCategoryFilterList() {
     return SizedBox(
       height: 36,
@@ -1347,7 +1297,6 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
     );
   }
 
-  // ─── Widget: List Item Card in Bottom Sheet (FR-L03) ──────────────────────
   Widget _buildListItemCard(Item item) {
     final statusColor = item.isFound ? _foundGreen : _lostRed;
     final itemLatLng = _getItemLatLng(item);
@@ -1371,7 +1320,6 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
           borderRadius: BorderRadius.circular(16),
           onTap: () {
             _onSelectItem(item, focusMap: true);
-            // Poin 3: Ketika item ditekan, kecilkan sheet kembali agar peta dan marker terlihat jelas
             _collapseSheetToPeek();
           },
           child: Padding(

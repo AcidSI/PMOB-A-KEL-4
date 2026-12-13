@@ -4,11 +4,6 @@ import 'package:find_it/core/models/item.dart';
 import 'package:find_it/modules/reporting/widgets/report_components.dart';
 import 'package:find_it/modules/reporting/widgets/report_theme.dart';
 
-/// Foto besar di bagian atas halaman Detail.
-///
-/// Berisi galeri foto (bisa digeser), bayangan tipis di atas agar ikon
-/// status bar & tombol tetap terbaca di foto terang, tombol kembali/peta,
-/// dan penanda "1/3" bila foto lebih dari satu.
 class DetailHero extends StatelessWidget {
   const DetailHero({
     super.key,
@@ -23,17 +18,13 @@ class DetailHero extends StatelessWidget {
 
   final Item item;
 
-  /// Tinggi area foto (belum termasuk tinggi status bar).
   final double height;
   final int photoIndex;
   final ValueChanged<int> onPhotoChanged;
   final VoidCallback onBack;
 
-  /// Null = laporan tanpa koordinat, tombol peta disembunyikan.
   final VoidCallback? onOpenMap;
 
-  /// Dipanggil saat foto diketuk, dengan indeks foto yang sedang tampil.
-  /// Null = foto tidak bisa dibuka layar penuh.
   final ValueChanged<int>? onOpenPhoto;
 
   bool get _hasImage => item.photos.isNotEmpty || item.assetPath != null;
@@ -53,7 +44,6 @@ class DetailHero extends StatelessWidget {
             onPhotoChanged: onPhotoChanged,
             onTap: onOpenPhoto == null ? null : () => onOpenPhoto!(photoIndex),
           ),
-          // Bayangan atas: menjaga ikon status bar & tombol tetap kontras.
           const Positioned(
             left: 0,
             right: 0,
@@ -96,7 +86,6 @@ class DetailHero extends StatelessWidget {
           if (photoCount > 1 || (onOpenPhoto != null && _hasImage))
             Positioned(
               right: 16,
-              // Di atas lengkung kartu putih yang menumpuk foto.
               bottom: 44,
               child: IgnorePointer(
                 child: _PhotoCounter(index: photoIndex, total: photoCount),
@@ -108,11 +97,6 @@ class DetailHero extends StatelessWidget {
   }
 }
 
-/// Foto laporan dalam satu kotak berujung bulat (bukan selebar layar).
-///
-/// Persegi, selebar konten tapi paling besar [maxSize] agar tidak raksasa
-/// di layar lebar (web/tablet). Bisa digeser bila foto lebih dari satu,
-/// diketuk untuk dibuka layar penuh, dengan penanda "1/3" dan titik halaman.
 class DetailPhotoBox extends StatelessWidget {
   const DetailPhotoBox({
     super.key,
@@ -128,7 +112,6 @@ class DetailPhotoBox extends StatelessWidget {
   final int photoIndex;
   final ValueChanged<int> onPhotoChanged;
 
-  /// Dipanggil saat foto diketuk; null = tidak bisa diperbesar.
   final ValueChanged<int>? onOpenPhoto;
   final double maxSize;
   final double radius;
@@ -297,7 +280,6 @@ class _PhotoCounter extends StatelessWidget {
           ),
           const SizedBox(width: 6),
           Text(
-            // Satu foto: penanda bahwa foto bisa diketuk untuk diperbesar.
             total > 1 ? '${index + 1}/$total' : 'Perbesar',
             style: const TextStyle(
               fontSize: 12,

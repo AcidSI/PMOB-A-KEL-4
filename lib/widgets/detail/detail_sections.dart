@@ -3,12 +3,6 @@ import 'package:flutter/material.dart';
 import 'package:find_it/core/models/item.dart';
 import 'package:find_it/modules/reporting/widgets/report_theme.dart';
 
-/// Potongan tampilan halaman Detail laporan. Tanpa state; data & aksi
-/// diberikan oleh `DetailScreen`.
-
-// ============================================================ Format
-
-/// Format tanggal ramah baca, mis. "11 Okt 2026" atau "11 Okt 2026 · 14.00".
 class DetailFormat {
   DetailFormat._();
 
@@ -34,14 +28,11 @@ class DetailFormat {
       '${d.hour.toString().padLeft(2, '0')}.'
       '${d.minute.toString().padLeft(2, '0')}';
 
-  /// Jam 00.00 dianggap "jam tidak diketahui" (data lama hanya menyimpan
-  /// tanggal), jadi cukup tanggalnya saja.
   static bool _hasTime(DateTime d) => d.hour != 0 || d.minute != 0;
 
   static String dateTime(DateTime d) =>
       _hasTime(d) ? '${date(d)} · ${time(d)}' : date(d);
 
-  /// Waktu kejadian, termasuk rentang ("11 Okt 2026 · 09.00–11.00").
   static String event(DateTime? start, DateTime? end) {
     if (start == null) return 'Belum dicantumkan';
     if (end == null) return dateTime(start);
@@ -53,8 +44,6 @@ class DetailFormat {
     return '${dateTime(start)} – ${dateTime(end)}';
   }
 }
-
-// ======================================================== Judul bagian
 
 class DetailSectionTitle extends StatelessWidget {
   const DetailSectionTitle(this.text, {super.key});
@@ -76,19 +65,13 @@ class DetailSectionTitle extends StatelessWidget {
   }
 }
 
-// ======================================================= Kartu info
-
-/// Satu baris informasi barang (ikon · label · nilai).
 typedef DetailInfoRow = ({IconData icon, String label, String value});
 
-/// Kartu info bergaris. Panjang daftar bebas, tidak ada kotak "yatim"
-/// seperti pada grid 2 kolom.
 class DetailInfoCard extends StatelessWidget {
   const DetailInfoCard({super.key, required this.rows, this.onOpenMap});
 
   final List<DetailInfoRow> rows;
 
-  /// Bila diisi, baris pertama (Lokasi) mendapat tombol "Peta".
   final VoidCallback? onOpenMap;
 
   @override
@@ -184,8 +167,6 @@ class _InfoRow extends StatelessWidget {
   }
 }
 
-// ===================================================== Kartu pelapor
-
 class DetailReporterCard extends StatelessWidget {
   const DetailReporterCard({
     super.key,
@@ -196,7 +177,6 @@ class DetailReporterCard extends StatelessWidget {
 
   final String name;
 
-  /// Baris kecil di bawah nama (tanggal lapor, riwayat ubah, masa berlaku).
   final List<String> lines;
   final bool isOwner;
 
@@ -288,9 +268,6 @@ class DetailReporterCard extends StatelessWidget {
   }
 }
 
-// ================================================ Kartu detail rahasia
-
-/// Detail pembeda; hanya dirender untuk pemilik laporan.
 class DetailSecretCard extends StatelessWidget {
   const DetailSecretCard({super.key, required this.secret});
   final String secret;
@@ -338,9 +315,6 @@ class DetailSecretCard extends StatelessWidget {
   }
 }
 
-// ==================================================== Tombol pemilik
-
-/// Tombol aksi pemilik dengan tinggi seragam.
 class DetailActionButton extends StatelessWidget {
   const DetailActionButton({
     super.key,
@@ -397,7 +371,6 @@ class DetailActionButton extends StatelessWidget {
   }
 }
 
-/// Teks deskripsi barang; kosong → keterangan abu-abu.
 class DetailDescription extends StatelessWidget {
   const DetailDescription(this.text, {super.key});
   final String text;
@@ -417,13 +390,9 @@ class DetailDescription extends StatelessWidget {
   }
 }
 
-/// Label sederhana untuk jenis penyimpanan barang (nilai enum).
 String detailKeepingLabel(Item item) =>
     item.keepingNote ?? item.keeping?.label ?? '';
 
-// ===================================================== Bilah aksi bawah
-
-/// Aksi utama di bawah halaman Detail (ajukan klaim, lapor temuan, dll).
 typedef DetailCta = ({
   Key key,
   String label,

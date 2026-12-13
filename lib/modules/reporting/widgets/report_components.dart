@@ -2,11 +2,6 @@ import 'package:flutter/material.dart';
 
 import 'package:find_it/modules/reporting/widgets/report_theme.dart';
 
-/// Komponen tampilan yang dipakai bersama oleh layar Modul 1
-/// (form laporan, detail, Laporan Saya).
-
-/// Header halaman: tombol kembali berbingkai, judul, subjudul, dan
-/// widget opsional di kanan (mis. label jenis laporan).
 class ReportHeader extends StatelessWidget {
   const ReportHeader({
     super.key,
@@ -20,7 +15,6 @@ class ReportHeader extends StatelessWidget {
   final String? subtitle;
   final Widget? trailing;
 
-  /// Null = `Navigator.maybePop`.
   final VoidCallback? onBack;
 
   @override
@@ -79,7 +73,6 @@ class ReportHeader extends StatelessWidget {
   }
 }
 
-/// Tombol ikon 44×44 berbingkai (kembali, ubah, dll.).
 class ReportIconButton extends StatelessWidget {
   const ReportIconButton({
     super.key,
@@ -93,7 +86,6 @@ class ReportIconButton extends StatelessWidget {
   final String tooltip;
   final VoidCallback? onPressed;
 
-  /// True = latar putih dengan bayangan (di atas foto).
   final bool filled;
 
   @override
@@ -115,7 +107,6 @@ class ReportIconButton extends StatelessWidget {
   }
 }
 
-/// Label kecil berwarna (Hilang, Ditemukan, Segera berakhir, ...).
 class ReportTag extends StatelessWidget {
   const ReportTag(
     this.label, {
@@ -159,8 +150,6 @@ class ReportTag extends StatelessWidget {
   }
 }
 
-/// Kartu bagian form. [step] menampilkan nomor bulat di depan judul.
-/// [dark] = kartu hijau tua untuk data privat / foto Found.
 class ReportSectionCard extends StatelessWidget {
   const ReportSectionCard({
     super.key,
@@ -184,9 +173,6 @@ class ReportSectionCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final titleColor = dark ? Colors.white : ReportColors.ink;
-    // Material (bukan Container berwarna) agar ListTile/SwitchListTile di
-    // dalam kartu punya permukaan Material sendiri; Container berwarna di
-    // antaranya memicu galat "ListTile background" di mode debug.
     return Material(
       color: dark ? ReportColors.greenDeep : ReportColors.surface,
       shape: RoundedRectangleBorder(
@@ -199,7 +185,6 @@ class ReportSectionCard extends StatelessWidget {
       child: Padding(
       padding: const EdgeInsets.all(16),
       child: Theme(
-        // Teks input di kartu gelap tetap terbaca.
         data: dark
             ? Theme.of(context).copyWith(
                 textSelectionTheme: const TextSelectionThemeData(
@@ -283,7 +268,6 @@ class ReportSectionCard extends StatelessWidget {
   }
 }
 
-/// Label + field + teks bantuan.
 class ReportField extends StatelessWidget {
   const ReportField({
     super.key,
@@ -340,7 +324,6 @@ class ReportField extends StatelessWidget {
   }
 }
 
-/// Chip pilihan berbentuk pil (kategori, filter).
 class ReportChoicePill extends StatelessWidget {
   const ReportChoicePill({
     super.key,
@@ -382,7 +365,6 @@ class ReportChoicePill extends StatelessWidget {
 
 enum ReportBannerTone { info, warning, danger, success }
 
-/// Kotak pemberitahuan ber-ikon.
 class ReportBanner extends StatelessWidget {
   const ReportBanner({
     super.key,
@@ -451,7 +433,6 @@ class ReportBanner extends StatelessWidget {
   }
 }
 
-/// Bilah tombol utama di bagian bawah layar.
 class ReportBottomBar extends StatelessWidget {
   const ReportBottomBar({
     super.key,
@@ -468,7 +449,6 @@ class ReportBottomBar extends StatelessWidget {
   final bool busy;
   final String busyLabel;
 
-  /// Tombol tambahan di kiri (mis. ikon chat).
   final Widget? leading;
   final Key? buttonKey;
 
@@ -533,7 +513,6 @@ class ReportBottomBar extends StatelessWidget {
   }
 }
 
-/// Kotak info kecil (label abu-abu + nilai tebal), dipakai di detail.
 class ReportInfoTile extends StatelessWidget {
   const ReportInfoTile({super.key, required this.label, required this.value});
 
@@ -572,7 +551,6 @@ class ReportInfoTile extends StatelessWidget {
   }
 }
 
-/// Bilah sisa masa berlaku laporan (0..1).
 class ReportProgressBar extends StatelessWidget {
   const ReportProgressBar({
     super.key,
@@ -600,7 +578,6 @@ class ReportProgressBar extends StatelessWidget {
   }
 }
 
-/// Ilustrasi pengganti foto: kotak berwarna dengan ikon kategori.
 class ReportArtwork extends StatelessWidget {
   const ReportArtwork({
     super.key,
@@ -646,7 +623,6 @@ class ReportArtwork extends StatelessWidget {
   }
 }
 
-/// Petak tanggal/jam yang bisa diketuk.
 class ReportDateTimeTile extends StatelessWidget {
   const ReportDateTimeTile({
     super.key,
@@ -690,7 +666,6 @@ class ReportDateTimeTile extends StatelessWidget {
   }
 }
 
-/// Kartu pilihan berikon (mis. keberadaan barang temuan).
 class ReportOptionCard extends StatelessWidget {
   const ReportOptionCard({
     super.key,
@@ -751,8 +726,6 @@ class ReportOptionCard extends StatelessWidget {
   }
 }
 
-/// Lembar bawah "Buat laporan": pilih Hilang atau Ditemukan.
-/// Mengembalikan `true` (Ditemukan), `false` (Hilang), atau null (batal).
 Future<bool?> showReportTypePicker(BuildContext context) {
   return showModalBottomSheet<bool>(
     context: context,
@@ -770,24 +743,27 @@ Future<bool?> showReportTypePicker(BuildContext context) {
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
             ),
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(
-                  child: ReportTypeOption(
-                    key: const Key('create-lost-report'),
-                    isFound: false,
-                    onTap: () => Navigator.pop(sheetContext, false),
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: ReportTypeOption(
+                      key: const Key('create-lost-report'),
+                      isFound: false,
+                      onTap: () => Navigator.pop(sheetContext, false),
+                    ),
                   ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: ReportTypeOption(
-                    key: const Key('create-found-report'),
-                    isFound: true,
-                    onTap: () => Navigator.pop(sheetContext, true),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: ReportTypeOption(
+                      key: const Key('create-found-report'),
+                      isFound: true,
+                      onTap: () => Navigator.pop(sheetContext, true),
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ],
         ),
@@ -796,7 +772,6 @@ Future<bool?> showReportTypePicker(BuildContext context) {
   );
 }
 
-/// Kartu pilihan jenis laporan (dipakai juga sebagai aksi cepat di Home).
 class ReportTypeOption extends StatelessWidget {
   const ReportTypeOption({
     super.key,
@@ -838,18 +813,29 @@ class ReportTypeOption extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 12),
-              Text(
-                isFound ? 'Saya menemukan' : 'Saya kehilangan',
-                style: const TextStyle(
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                  color: ReportColors.ink,
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  isFound ? 'Saya menemukan' : 'Saya kehilangan',
+                  maxLines: 1,
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: ReportColors.ink,
+                  ),
                 ),
               ),
-              const SizedBox(height: 2),
+              const SizedBox(height: 3),
               Text(
                 isFound ? 'Foto & laporkan temuan' : 'Laporkan barang hilang',
-                style: const TextStyle(fontSize: 12, color: ReportColors.muted),
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 12,
+                  height: 1.3,
+                  color: ReportColors.muted,
+                ),
               ),
             ],
           ),

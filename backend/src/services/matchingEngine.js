@@ -76,7 +76,7 @@ function timeScore(lostStart, foundStart) {
   const lostMs = new Date(lostStart).getTime();
   const foundMs = new Date(foundStart).getTime();
   const diffDays = (foundMs - lostMs) / (1000 * 60 * 60 * 24);
-  if (diffDays < -1) return null; // Found terlalu lama sebelum Lost
+  if (diffDays < -1) return null;
   if (diffDays <= 0) return 100;
   if (diffDays >= 7) return 0;
   return ((7 - diffDays) / 7) * 100;
@@ -88,11 +88,6 @@ function categoryMultiplier(catA, catB) {
   return null;
 }
 
-/**
- * Menghitung kecocokan otomatis (FR-M01) untuk seluruh pasangan laporan
- * Lost & Found aktif, menyimpannya ke tabel `matches`, dan memicu notifikasi
- * `notifications` + FCM push notification (FR-M02).
- */
 async function refreshMatches() {
   const [lostRows] = await pool.query(
     `SELECT * FROM reports WHERE type = 'lost' AND status = 'active'`

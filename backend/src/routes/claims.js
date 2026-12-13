@@ -7,7 +7,6 @@ const { sendPushToUser } = require('../services/fcm');
 
 const router = express.Router();
 
-// GET /api/claims — daftar klaim terkait pengguna (sebagai pengklaim atau penemu)
 router.get('/', requireAuth, async (req, res, next) => {
   try {
     const [rows] = await pool.query(
@@ -29,7 +28,6 @@ router.get('/', requireAuth, async (req, res, next) => {
   }
 });
 
-// POST /api/claims — ajukan klaim baru (tanpa nomor WhatsApp)
 router.post('/', requireAuth, async (req, res, next) => {
   try {
     const { matchId, answers = '', reason = '', evidence = '' } = req.body;
@@ -39,7 +37,6 @@ router.post('/', requireAuth, async (req, res, next) => {
         .json({ error: 'matchId dan alasan kepemilikan wajib diisi.' });
     }
 
-    // Cek suspensi klaim (3 penolakan dalam 7 hari)
     const [susp] = await pool.query(
       `SELECT ends_at FROM claim_suspensions
         WHERE user_id = ? AND ends_at > UTC_TIMESTAMP()
@@ -138,7 +135,6 @@ router.post('/', requireAuth, async (req, res, next) => {
   }
 });
 
-// PATCH /api/claims/:id/decide — penemu menyetujui atau menolak klaim
 router.patch('/:id/decide', requireAuth, async (req, res, next) => {
   try {
     const approve = Boolean(req.body.approve);
@@ -178,7 +174,6 @@ router.patch('/:id/decide', requireAuth, async (req, res, next) => {
         [claim.found_report_id, claim.lost_report_id]
       );
 
-      // Cek 3 penolakan dalam 7 hari -> suspensi 7 hari
       const [rej] = await pool.query(
         `SELECT COUNT(*) AS cnt FROM claims
           WHERE claimant_id = ? AND status = 'rejected'
@@ -229,8 +224,6 @@ router.patch('/:id/decide', requireAuth, async (req, res, next) => {
   }
 });
 
-// POST /api/claims/:id/revoke — batalkan persetujuan jika penemu tertipu
-// Riwayat chat tetap disimpan permanen sebagai bukti audit, laporan dibuka lagi.
 router.post('/:id/revoke', requireAuth, async (req, res, next) => {
   try {
     const reason = String(req.body.reason || '').trim();
@@ -294,7 +287,6 @@ router.post('/:id/revoke', requireAuth, async (req, res, next) => {
   }
 });
 
-// POST /api/claims/:id/confirm-resolution — konfirmasi serah terima 2 pihak
 router.post('/:id/confirm-resolution', requireAuth, async (req, res, next) => {
   try {
     const [rows] = await pool.query(
@@ -350,7 +342,6 @@ router.post('/:id/confirm-resolution', requireAuth, async (req, res, next) => {
   }
 });
 
-// GET /api/claims/:id/comments — riwayat chat permanen (append-only)
 router.get('/:id/comments', requireAuth, async (req, res, next) => {
   try {
     const [claims] = await pool.query(
@@ -381,8 +372,6 @@ router.get('/:id/comments', requireAuth, async (req, res, next) => {
   }
 });
 
-// POST /api/claims/:id/comments — kirim pesan chat (HANYA bila status=approved)
-// Sengaja tidak ada endpoint PUT/PATCH/DELETE agar riwayat tak bisa dihapus.
 router.post('/:id/comments', requireAuth, async (req, res, next) => {
   try {
     const message = String(req.body.message || '').trim();
@@ -445,7 +434,6 @@ router.post('/:id/comments', requireAuth, async (req, res, next) => {
       ]
     );
 
-    // Kirim FCM dengan payload Direct Reply untuk notifikasi Android luar aplikasi
     await sendPushToUser(recipientId, {
       title: `${senderLabel} · ${claim.found_name}`,
       body: message,
@@ -469,7 +457,6 @@ router.post('/:id/comments', requireAuth, async (req, res, next) => {
   }
 });
 
-// POST /api/claims/:id/report-abuse — laporkan pengguna / indikasi pemerasan
 router.post('/:id/report-abuse', requireAuth, async (req, res, next) => {
   try {
     const allowedReasons = new Set([

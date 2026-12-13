@@ -2,24 +2,21 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'package:find_it/core/widgets/app_snackbar.dart';
+import 'package:find_it/core/widgets/server_config_sheet.dart';
 import 'package:find_it/core/data/app_data.dart';
 import 'package:find_it/core/routes/app_routes.dart';
+import 'package:find_it/core/services/api_client.dart';
 import 'package:find_it/core/services/app_session.dart';
+import 'package:find_it/main.dart' show notificationService;
 import 'package:find_it/core/widgets/brand/findit_brand.dart';
 import 'package:find_it/modules/auth_profile/data/auth_repository.dart';
 import 'package:find_it/modules/auth_profile/domain/auth_rules.dart';
 import 'package:find_it/modules/auth_profile/widgets/auth_components.dart';
 import 'package:find_it/modules/auth_profile/widgets/auth_sheets.dart';
 
-/// Halaman Masuk.
-///
-/// Alur: validasi format (email kampus / NIM / NIP + sandi wajib) →
-/// [AuthRepository.signIn] memeriksa kredensial (dengan batas percobaan)
-/// → [AppSession.start] → Beranda. Kesalahan server tampil di spanduk.
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key, this.repository});
 
-  /// Untuk pengujian; default [AppData.auth].
   final AuthRepository? repository;
 
   @override
@@ -64,9 +61,22 @@ class _LoginScreenState extends State<LoginScreen> {
       final account = await _repository.signIn(
         identity: _identityController.text,
         password: _passwordController.text,
+        fcmInstallationId: notificationService.installationId.value,
       );
       if (!mounted) return;
-      AppSession.start(account);
+      AppSession.start(
+        account,
+        accessToken: _repository.lastAccessToken,
+        refreshToken: _repository.lastRefreshToken,
+        sessionId: _repository.lastSessionId,
+      );
+      if (ApiClient.instance.isConfigured) {
+        final fid = notificationService.installationId.value;
+        if (fid != null && fid.isNotEmpty) {
+          ApiClient.instance.syncFcmToken(fid);
+        }
+        AppData.matchingService.syncFromServer();
+      }
       final messenger = ScaffoldMessenger.of(context);
       Navigator.pushReplacementNamed(context, AppRoutes.home);
       if (!account.emailVerified) {
@@ -85,12 +95,6 @@ class _LoginScreenState extends State<LoginScreen> {
         _error = e.message;
         _busy = false;
       });
-      // Kata sandi TIDAK dikosongkan. Di Chrome, kolom sandi yang tiba-tiba
-      // kosong dianggap "login berhasil", lalu muncul balon "Simpan sandi?"
-      // yang merebut fokus keyboard sehingga ketikan tidak masuk.
-      // Di HP: fokus ke kolom sandi dan pilih semua teksnya, jadi ketikan
-      // berikutnya langsung menggantikan sandi yang salah. Di web fokus
-      // tidak dipindahkan otomatis; pengguna cukup mengetuk kolomnya.
       if (e.code == AuthErrorCode.invalidCredentials && !kIsWeb) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (!mounted) return;
@@ -112,7 +116,6 @@ class _LoginScreenState extends State<LoginScreen> {
       context,
       AppRoutes.register,
     );
-    // Halaman Daftar mengembalikan email yang baru didaftarkan.
     if (!mounted || email == null || email.isEmpty) return;
     setState(() {
       _identityController.text = email;
@@ -126,8 +129,7 @@ class _LoginScreenState extends State<LoginScreen> {
     }
     AppSnack.show(
       context,
-      'Akun dibuat. Tautan verifikasi dikirim ke $email. Masukkan kata '
-      'sandimu untuk masuk.',
+      'Akun $email terverifikasi OTP. Masukkan kata sandimu untuk masuk.',
       type: AppSnackType.success,
       duration: const Duration(seconds: 6),
     );
@@ -142,21 +144,12 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 
-  void _fillDemoAccount() {
-    setState(() {
-      _identityController.text = AuthRepository.demoEmail;
-      _passwordController.text = AuthRepository.demoPassword;
-      _error = null;
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.white,
       body: Stack(
         children: [
-          // ---- Hiasan latar (dari unsur logo)
           const Positioned(
             left: -70,
             top: -120,
@@ -166,44 +159,30 @@ class _LoginScreenState extends State<LoginScreen> {
           const Positioned(left: 40, top: 156, child: BrandLeaf(width: 30)),
 
           SafeArea(
-            child: LayoutBuilder(
-              builder: (context, constraints) => SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(24, 24, 24, 24),
-                child: ConstrainedBox(
-                  constraints: BoxConstraints(
-                    minHeight: constraints.maxHeight - 48,
-                  ),
-                  child: IntrinsicHeight(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        const Center(child: FinditLogo(width: 150)),
-                        const SizedBox(height: 26),
-                        const _Heading(),
-                        const SizedBox(height: 22),
-                        _buildForm(),
-                        const SizedBox(height: 16),
-                        const AuthNotice(
-                          text:
-                              'Hanya sivitas Unand yang dapat masuk, supaya '
-                              'setiap laporan bisa dipercaya.',
-                        ),
-                        if (kDebugMode) ...[
-                          const SizedBox(height: 8),
-                          TextButton.icon(
-                            key: const Key('login-demo'),
-                            onPressed: _busy ? null : _fillDemoAccount,
-                            icon: const Icon(Icons.bolt_rounded, size: 18),
-                            label: const Text('Isi akun demo (mode debug)'),
-                          ),
-                        ],
-                        const Spacer(),
-                        const SizedBox(height: 24),
-                        _RegisterPrompt(onRegister: _openRegister),
-                      ],
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(24, 28, 24, 28),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: GestureDetector(
+                      onLongPress: () => showServerConfigSheet(context),
+                      child: const FinditLogo(width: 150),
                     ),
                   ),
-                ),
+                  const SizedBox(height: 26),
+                  const _Heading(),
+                  const SizedBox(height: 22),
+                  _buildForm(),
+                  const SizedBox(height: 16),
+                  const AuthNotice(
+                    text:
+                        'Hanya sivitas Unand yang dapat masuk, supaya '
+                        'setiap laporan bisa dipercaya.',
+                  ),
+                  const SizedBox(height: 18),
+                  _RegisterPrompt(onRegister: _openRegister),
+                ],
               ),
             ),
           ),
@@ -213,8 +192,6 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Widget _buildForm() {
-    // Selama memuat, sentuhan ke form diabaikan (tanpa mengubah status
-    // field, agar koneksi keyboard di web tidak terputus).
     return IgnorePointer(
       ignoring: _busy,
       child: AutofillGroup(
@@ -304,8 +281,6 @@ class _LoginScreenState extends State<LoginScreen> {
     );
   }
 }
-
-// ======================================================= Widget privat
 
 class _Heading extends StatelessWidget {
   const _Heading();

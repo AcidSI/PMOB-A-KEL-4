@@ -3,30 +3,19 @@ import 'dart:math' as math;
 import 'package:find_it/core/models/item.dart';
 import 'package:find_it/modules/reporting/models/report_category.dart';
 
-/// Aturan bisnis Modul 1 (Reporting & Item Management) sebagai fungsi murni,
-/// tanpa Flutter, agar mudah diuji dan nantinya padanannya dijalankan juga
-/// di server (validasi sisi klien bukan satu-satunya pengaman).
 class ReportRules {
   ReportRules._();
 
-  // ------------------------------------------------------------- Parameter
-  static const int maxPhotos = 3; // FR-R02
-  static const int maxPhotoBytes = 2 * 1024 * 1024; // NFR-05
-  static const Duration foundPhotoMaxAge = Duration(minutes: 30); // FR-R11
-  static const double foundPhotoMaxDistanceMeters = 500; // FR-R11
-  /// FR-R10 (revisi): masa berlaku dibedakan per jenis laporan.
-  /// Ditemukan lebih pendek karena barangnya ada di tangan penemu/pos dan
-  /// status laporan harus mengikuti keadaan nyata; Hilang lebih panjang
-  /// karena pemilik biasanya masih berharap. Keduanya bisa diperpanjang.
+  static const int maxPhotos = 3;
+  static const int maxPhotoBytes = 2 * 1024 * 1024;
+  static const Duration foundPhotoMaxAge = Duration(minutes: 30);
+  static const double foundPhotoMaxDistanceMeters = 500;
   static const int foundExpiryDays = 30;
   static const int lostExpiryDays = 60;
 
-  /// Nilai lama (sebelum dibedakan per jenis). Dipertahankan agar kode di
-  /// branch lain yang masih memakainya tetap terkompilasi; pakai
-  /// [expiryDaysFor].
   @Deprecated('Gunakan expiryDaysFor(isFound: ...)')
   static const int expiryDays = lostExpiryDays;
-  static const int expiryReminderDays = 7; // FR-R10 / FR-R06
+  static const int expiryReminderDays = 7;
   static const int minNameLength = 3;
   static const int maxNameLength = 60;
   static const int minDescriptionLength = 10;
@@ -36,22 +25,16 @@ class ReportRules {
   static const int maxColorBrandLength = 30;
   static const int maxKeepingNoteLength = 80;
 
-  /// Rentang waktu hilang paling lebar (lebih dari ini, pencocokan waktu
-  /// tidak lagi bermakna).
   static const Duration maxEventRange = Duration(days: 7);
 
-  /// Waktu kejadian paling lama yang masih diterima.
   static const Duration maxEventAge = Duration(days: 365);
   static const int maxSecretDetailLength = 150;
   static const int minSecretDetailLength = 5;
   static const int minLongNumberDigits = 6;
-  static const int maxReportsPerDay = 5; // anti-spam
+  static const int maxReportsPerDay = 5;
   static const Duration duplicateWindow = Duration(hours: 24);
   static const double duplicateNameSimilarity = 0.6;
 
-  // ---------------------------------------------------------------- Lokasi
-
-  /// Jarak Haversine dua koordinat, dalam meter.
   static double haversineMeters(
     double lat1,
     double lon1,
@@ -70,11 +53,6 @@ class ReportRules {
     return 2 * earthRadius * math.asin(math.min(1, math.sqrt(a)));
   }
 
-  // ------------------------------------------------------------ Foto Found
-
-  /// FR-R11: foto kamera pada laporan Found harus diambil paling lama
-  /// 30 menit sebelum dikirim dan (jika koordinat tersedia) ≤ 500 m dari
-  /// titik laporan. Mengembalikan pesan error, atau null jika lolos.
   static String? validateFoundPhoto({
     required DateTime? takenAt,
     required DateTime now,
@@ -109,8 +87,6 @@ class ReportRules {
     return null;
   }
 
-  // ----------------------------------------------------------- Input form
-
   static final RegExp _letter = RegExp(r'[A-Za-zÀ-ÖØ-öø-ÿ]');
 
   static int _letterCount(String text) => _letter.allMatches(text).length;
@@ -130,8 +106,6 @@ class ReportRules {
     return null;
   }
 
-  /// Deskripsi publik: 10–300 karakter dan berisi kata, bukan hanya angka
-  /// atau tanda baca.
   static String? validateDescription(String? value) {
     final text = value?.trim() ?? '';
     if (text.isEmpty) return 'Deskripsi wajib diisi';
@@ -158,7 +132,6 @@ class ReportRules {
     return validatePublicText(text);
   }
 
-  /// Warna & merek opsional, pendek, dan tanpa kontak.
   static String? validateColorBrand(String? value, {String field = 'Isian'}) {
     final text = value?.trim() ?? '';
     if (text.isEmpty) return null;
@@ -168,7 +141,6 @@ class ReportRules {
     return validatePublicText(text);
   }
 
-  /// Tempat penitipan (tampil publik di detail): wajib bila dititipkan.
   static String? validateKeepingNote(String? value, {required bool required}) {
     final text = value?.trim() ?? '';
     if (text.isEmpty) {
@@ -182,8 +154,6 @@ class ReportRules {
     return validatePublicText(text);
   }
 
-  /// Waktu kejadian tidak boleh di masa depan; akhir rentang (jika ada)
-  /// tidak boleh sebelum awal rentang.
   static String? validateEventTime(
     DateTime start,
     DateTime now, {
@@ -210,8 +180,6 @@ class ReportRules {
     return null;
   }
 
-  /// FR-R07: pada kategori sensitif, judul tidak boleh memuat nomor kartu atau
-  /// dokumen (deretan ≥ 6 angka).
   static String? validateSensitiveTitle(String? categoryName, String title) {
     if (!ReportCategories.isSensitiveName(categoryName)) return null;
     final compact = title.replaceAll(RegExp(r'[\s\-.]'), '');
@@ -222,27 +190,21 @@ class ReportRules {
     return null;
   }
 
-  // ------------------------------------------------- Data pribadi di teks
-
   static final RegExp _phonePattern = RegExp(
     r'(\+62|\b62|\b0)[\s\-.]?8[\d\s\-.]{7,16}\d',
   );
   static final RegExp _emailPattern = RegExp(r'[\w.+-]+@[\w-]+(\.[\w-]+)+');
 
-  /// Tautan web/kontak (wa.me, t.me, bit.ly, http…, www…).
   static final RegExp _linkPattern = RegExp(
     r'(https?://|www\.|\b(wa|t)\.me/|\bbit\.ly/|\bs\.id/)',
     caseSensitive: false,
   );
 
-  /// Akun media sosial, mis. "@budi_01" atau "ig: budi".
   static final RegExp _handlePattern = RegExp(
     r'(^|\s)@[A-Za-z0-9_.]{3,}|\b(ig|instagram|line|tiktok|telegram)\s*[:=]',
     caseSensitive: false,
   );
 
-  /// Teks publik (nama & deskripsi, semua kategori) tidak boleh memuat nomor
-  /// HP atau email. Kontak dibagikan lewat alur klaim setelah disetujui.
   static String? validatePublicText(String? value) {
     final text = value ?? '';
     if (_phonePattern.hasMatch(text)) {
@@ -262,16 +224,11 @@ class ReportRules {
     return null;
   }
 
-  /// True bila teks memuat deretan angka panjang (NIM, nomor kartu, nomor
-  /// seri). Tidak diblokir karena bisa saja wajar, tetapi pengguna diminta
-  /// memastikan sebelum teks tampil publik.
   static bool hasLongNumber(String text) {
     final compact = text.replaceAll(RegExp(r'[\s\-.]'), '');
     return RegExp('\\d{$minLongNumberDigits,}').hasMatch(compact);
   }
 
-  /// Ciri rahasia laporan Ditemukan wajib diisi, kecuali penemu menyatakan
-  /// barangnya tidak punya ciri yang bisa dirahasiakan ([required] = false).
   static String? validateSecretDetail(String? value, {required bool required}) {
     final text = value?.trim() ?? '';
     if (text.length > maxSecretDetailLength) {
@@ -285,20 +242,14 @@ class ReportRules {
     return null;
   }
 
-  // ------------------------------------------------------ Status & hak akses
-
-  /// FR-R09: field inti (kategori, lokasi, detail pembeda) hanya boleh
-  /// diubah saat laporan Active.
   static bool canEditCoreFields(Item item) =>
       item.status == ReportStatus.active;
 
-  /// Pemilik boleh mengedit field non-inti selama laporan aktif/diverifikasi.
   static bool canEdit(Item item, String? userId) =>
       item.isOwnedBy(userId) &&
       (item.status == ReportStatus.active ||
           item.status == ReportStatus.inVerification);
 
-  /// FR-R09: laporan yang sedang diverifikasi klaim tidak dapat dihapus.
   static bool canDelete(Item item, String? userId) =>
       item.isOwnedBy(userId) &&
       (item.status == ReportStatus.active ||
@@ -310,23 +261,17 @@ class ReportRules {
       (item.status == ReportStatus.active ||
           item.status == ReportStatus.expired);
 
-  /// Pemilik dapat menutup laporan (mis. barang ketemu sendiri) selama
-  /// belum ada klaim yang diverifikasi.
   static bool canClose(Item item, String? userId) =>
       item.isOwnedBy(userId) &&
       (item.status == ReportStatus.active ||
           item.status == ReportStatus.expired);
 
-  // ----------------------------------------------------------- Kedaluwarsa
-
   static int expiryDaysFor({required bool isFound}) =>
       isFound ? foundExpiryDays : lostExpiryDays;
 
-  /// [isFound] bawaan false (Hilang) agar pemanggil lama tetap jalan.
   static DateTime expiryFrom(DateTime from, {bool isFound = false}) =>
       from.add(Duration(days: expiryDaysFor(isFound: isFound)));
 
-  /// Laporan aktif yang melewati `expiresAt` berstatus Expired.
   static bool isPastExpiry(Item item, DateTime now) {
     final expiresAt = item.expiresAt;
     return item.status == ReportStatus.active &&
@@ -334,7 +279,6 @@ class ReportRules {
         now.isAfter(expiresAt);
   }
 
-  /// Sisa hari (dibulatkan ke atas) sampai kedaluwarsa; null jika tak berlaku.
   static int? daysUntilExpiry(Item item, DateTime now) {
     final expiresAt = item.expiresAt;
     if (expiresAt == null) return null;
@@ -343,16 +287,12 @@ class ReportRules {
     return (remaining.inMinutes / (60 * 24)).ceil();
   }
 
-  /// FR-R10: pengingat 7 hari sebelum kedaluwarsa.
   static bool needsExpiryReminder(Item item, DateTime now) {
     if (item.status != ReportStatus.active) return false;
     final days = daysUntilExpiry(item, now);
     return days != null && days > 0 && days <= expiryReminderDays;
   }
 
-  // -------------------------------------------------- Anti-spam & duplikat
-
-  /// Batas jumlah laporan baru per pengguna dalam 24 jam terakhir.
   static String? checkRateLimit(
     Iterable<Item> items,
     String? userId,
@@ -373,8 +313,6 @@ class ReportRules {
     return null;
   }
 
-  /// Mencari laporan milik pengguna yang sama yang kemungkinan duplikat:
-  /// jenis & kategori sama, masih aktif, dibuat ≤ 24 jam, nama mirip.
   static Item? findPossibleDuplicate(
     Iterable<Item> items, {
     required String? userId,
@@ -403,7 +341,6 @@ class ReportRules {
     return null;
   }
 
-  /// Kemiripan nama berbasis irisan kata (Jaccard), 0..1.
   static double nameSimilarity(String a, String b) {
     Set<String> tokens(String s) => s
         .toLowerCase()
@@ -418,9 +355,6 @@ class ReportRules {
     return inter / union;
   }
 
-  // ---------------------------------------------------------- Riwayat edit
-
-  /// Nama field (untuk ditampilkan) yang berbeda antara [before] dan [after].
   static List<String> changedFields(Item before, Item after) {
     final changed = <String>[];
     void check(String label, Object? a, Object? b) {
@@ -451,7 +385,6 @@ class ReportRules {
   static bool _samePhotos(Item a, Item b) {
     if (a.photos.length != b.photos.length) return false;
     for (var i = 0; i < a.photos.length; i++) {
-      // Foto yang tidak diubah memakai objek byte yang sama.
       if (!identical(a.photos[i], b.photos[i])) return false;
     }
     return true;

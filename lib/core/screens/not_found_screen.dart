@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-// Fallback untuk route tak dikenal atau argumen detail yang salah tipe.
 class NotFoundScreen extends StatelessWidget {
   final String? routeName;
   const NotFoundScreen({super.key, this.routeName});

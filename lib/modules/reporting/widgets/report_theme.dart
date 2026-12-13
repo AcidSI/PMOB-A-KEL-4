@@ -1,12 +1,8 @@
 import 'package:flutter/material.dart';
 
-/// Token warna & dekorasi Modul 1, mengikuti kanvas desain
-/// "Find!t — Desain UI Lengkap". Semua layar laporan memakai nilai dari
-/// sini, jadi perubahan warna cukup dilakukan di satu tempat.
 class ReportColors {
   ReportColors._();
 
-  // Merek
   static const green = Color(0xFF0A5934);
   static const greenDeep = Color(0xFF0E3B28);
   static const greenDeepField = Color(0xFF134A33);
@@ -15,7 +11,6 @@ class ReportColors {
   static const limeText = Color(0xFF9BDDA4);
   static const onDeepMuted = Color(0xFFBFE3C6);
 
-  // Permukaan & teks
   static const background = Color(0xFFF3F7F4);
   static const surface = Colors.white;
   static const surfaceSoft = Color(0xFFF6FAF7);
@@ -27,7 +22,6 @@ class ReportColors {
   static const outline = Color(0xFFCBD6D1);
   static const track = Color(0xFFE3ECE7);
 
-  // Status
   static const lost = Color(0xFFB42318);
   static const lostTint = Color(0xFFFDE7E5);
   static const found = green;
@@ -51,7 +45,6 @@ class ReportRadius {
   static const button = 18.0;
 }
 
-/// Dekorasi input standar. [dark] untuk kartu hijau tua ("Data privat").
 InputDecoration reportInputDecoration({
   String? hint,
   bool dark = false,

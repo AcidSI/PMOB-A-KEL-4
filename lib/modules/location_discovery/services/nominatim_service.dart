@@ -7,7 +7,6 @@ import 'package:latlong2/latlong.dart';
 
 import 'package:find_it/modules/location_discovery/utils/campus_locations.dart';
 
-/// Model hasil tempat dari OpenStreetMap Nominatim API.
 class NominatimPlace {
   final String name;
   final String displayName;
@@ -55,7 +54,6 @@ class NominatimPlace {
   }
 }
 
-/// Hasil pencarian Nominatim yang dibatasi khusus wilayah Universitas Andalas.
 class NominatimSearchResult {
   final List<NominatimPlace> places;
   final bool hasError;
@@ -68,15 +66,12 @@ class NominatimSearchResult {
   });
 }
 
-/// Service OpenStreetMap Nominatim API yang dibatasi HANYA untuk wilayah
-/// Universitas Andalas (Limau Manis, Padang).
 class NominatimService {
   const NominatimService();
 
   static const String _baseUrl = 'https://nominatim.openstreetmap.org';
   static const String _userAgent = 'FindItUnandApp/1.0 (id.ac.unand.find_it)';
 
-  /// Kotak batas wilayah Kampus Universitas Andalas (minLon, maxLat, maxLon, minLat)
   static const String unandViewbox = '100.4400,-0.8980,100.4780,-0.9320';
 
   static const double _minLat = -0.9320;
@@ -84,7 +79,6 @@ class NominatimService {
   static const double _minLon = 100.4400;
   static const double _maxLon = 100.4780;
 
-  /// Memeriksa apakah suatu titik koordinat berada di dalam kawasan Universitas Andalas.
   static bool isWithinUnandArea(LatLng point) {
     final inBoundingBox = point.latitude >= _minLat &&
         point.latitude <= _maxLat &&
@@ -101,8 +95,6 @@ class NominatimService {
     return metersFromCenter <= CampusLocations.unandCampusRadiusMeters;
   }
 
-  /// Mencari tempat/gedung melalui Nominatim API yang dikunci (bounded=1)
-  /// hanya untuk wilayah Universitas Andalas.
   Future<NominatimSearchResult> searchInUnand(String query) async {
     final trimmed = query.trim();
     if (trimmed.isEmpty) {
@@ -152,8 +144,6 @@ class NominatimService {
     }
   }
 
-  /// Reverse geocoding (koordinat -> nama gedung/area) melalui Nominatim API.
-  /// Mengembalikan null jika koordinat berada di luar wilayah Universitas Andalas.
   Future<NominatimPlace?> reverseInUnand(LatLng point) async {
     if (!isWithinUnandArea(point)) {
       return null;

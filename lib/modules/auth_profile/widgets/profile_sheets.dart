@@ -5,11 +5,6 @@ import 'package:flutter/services.dart';
 import 'package:find_it/modules/auth_profile/domain/auth_rules.dart';
 import 'package:find_it/modules/reporting/widgets/report_theme.dart';
 
-/// Lembar bawah & dialog yang dibuka dari halaman Profil.
-
-// ======================================================== Ubah profil
-
-/// Hasil lembar "Ubah profil".
 typedef ProfileEdit = ({String name});
 
 Future<ProfileEdit?> showProfileEditSheet(
@@ -46,7 +41,6 @@ class _ProfileEditSheetState extends State<_ProfileEditSheet> {
 
   void _onChanged() => setState(() {});
 
-  /// Tombol Simpan aktif hanya bila ada yang berubah.
   bool get _isDirty =>
       AuthRules.normalizeName(_nameController.text) !=
       AuthRules.normalizeName(widget.initialName);
@@ -129,11 +123,8 @@ class _ProfileEditSheetState extends State<_ProfileEditSheet> {
   }
 }
 
-// ========================================================== Foto profil
-
 enum AvatarAction { camera, gallery, remove }
 
-/// Pilihan sumber foto profil. [hasPhoto] menampilkan opsi "Hapus foto".
 Future<AvatarAction?> showAvatarOptionsSheet(
   BuildContext context, {
   required bool hasPhoto,
@@ -207,12 +198,8 @@ Future<AvatarAction?> showAvatarOptionsSheet(
   );
 }
 
-// ========================================================= Lembar info
-
-/// Satu poin di lembar info.
 typedef ProfileInfoPoint = ({IconData icon, String title, String body});
 
-/// Lembar informasi sederhana (Privasi & data, Bantuan & panduan).
 Future<void> showProfileInfoSheet(
   BuildContext context, {
   required String title,
@@ -302,8 +289,6 @@ class _InfoPoint extends StatelessWidget {
     );
   }
 }
-
-// ===================================================== Konfirmasi keluar
 
 Future<bool> confirmSignOut(BuildContext context) async {
   final result = await showDialog<bool>(

@@ -6,10 +6,6 @@ import 'package:find_it/modules/home_discovery/domain/home_feed.dart';
 import 'package:find_it/modules/reporting/widgets/report_components.dart';
 import 'package:find_it/modules/reporting/widgets/report_theme.dart';
 
-/// Bagian-bagian isi Beranda. Semua widget di sini hanya menampilkan data
-/// dan meneruskan ketukan lewat callback; logika ada di `HomeScreen`.
-
-/// Judul bagian + tautan opsional di kanan.
 class HomeSectionTitle extends StatelessWidget {
   const HomeSectionTitle({
     super.key,
@@ -54,7 +50,6 @@ class HomeSectionTitle extends StatelessWidget {
   }
 }
 
-/// Banner gelap "N kemungkinan cocok" (data dari Modul 3).
 class HomeMatchBanner extends StatelessWidget {
   const HomeMatchBanner({
     super.key,
@@ -131,7 +126,6 @@ class HomeMatchBanner extends StatelessWidget {
   }
 }
 
-/// Dua kartu ringkas "Laporan saya" (prioritas yang segera berakhir).
 class HomeMyReportsStrip extends StatelessWidget {
   const HomeMyReportsStrip({
     super.key,
@@ -253,7 +247,6 @@ class _MiniReportCard extends StatelessWidget {
   }
 }
 
-/// Baris pil kategori yang bisa digulir. `null` = Semua.
 class HomeCategoryBar extends StatelessWidget {
   const HomeCategoryBar({
     super.key,
@@ -267,7 +260,6 @@ class HomeCategoryBar extends StatelessWidget {
   final String? selected;
   final ValueChanged<String?> onSelected;
 
-  /// Padding di dalam daftar gulir, agar pil pertama tidak terpotong tepi.
   final EdgeInsets padding;
 
   @override
@@ -296,7 +288,6 @@ class HomeCategoryBar extends StatelessWidget {
   }
 }
 
-/// Saklar tersegmentasi Semua / Hilang / Ditemukan, selebar layar.
 class HomeTypeSegment extends StatelessWidget {
   const HomeTypeSegment({
     super.key,
@@ -358,7 +349,6 @@ class HomeTypeSegment extends StatelessWidget {
   }
 }
 
-/// Kartu laporan di daftar "Laporan terbaru".
 class HomeReportCard extends StatelessWidget {
   const HomeReportCard({
     super.key,
@@ -510,8 +500,6 @@ class _Thumbnail extends StatelessWidget {
       size: size,
     );
     if (image == null && asset == null) return artwork;
-    // Decode seukuran thumbnail (bukan foto penuh 1280 px) agar daftar
-    // panjang tetap ringan di memori.
     final cacheSize = (size * MediaQuery.devicePixelRatioOf(context)).round();
     return ClipRRect(
       borderRadius: BorderRadius.circular(14),
@@ -537,7 +525,6 @@ class _Thumbnail extends StatelessWidget {
   }
 }
 
-/// Ringkasan hasil saat ada pencarian/filter: "5 laporan · untuk "dompet"".
 class HomeResultsSummary extends StatelessWidget {
   const HomeResultsSummary({
     super.key,
@@ -590,7 +577,6 @@ class HomeResultsSummary extends StatelessWidget {
   }
 }
 
-/// Keadaan kosong daftar laporan, dengan pesan sesuai penyebabnya.
 class HomeEmptyState extends StatelessWidget {
   const HomeEmptyState({
     super.key,
@@ -600,8 +586,6 @@ class HomeEmptyState extends StatelessWidget {
     required this.onCreateFound,
   });
 
-  /// True = kosong karena pencarian/filter; false = memang belum ada
-  /// laporan sama sekali.
   final bool filtered;
   final VoidCallback onClear;
   final VoidCallback onCreateLost;

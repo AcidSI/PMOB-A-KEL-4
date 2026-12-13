@@ -38,20 +38,17 @@ class AppRoutes {
   static const String locationPicker = '/lokasi/pilih';
   static const String profile = '/profil';
 
-  /// Rute yang boleh dibuka tanpa masuk. Rute lain diarahkan ke Masuk.
   static const Set<String> publicRoutes = {splash, onboarding, login, register};
 
   static bool requiresAuth(String? name) => !publicRoutes.contains(name);
 
   static Route<dynamic>? onGenerateRoute(RouteSettings settings) {
-    // Penjaga sesi: rute yang butuh akun → halaman Masuk.
     if (requiresAuth(settings.name) && !AppSession.isSignedIn) {
       return MaterialPageRoute<void>(
         builder: (_) => const LoginScreen(),
         settings: const RouteSettings(name: login),
       );
     }
-    // Sudah masuk → halaman Masuk tidak perlu dibuka lagi.
     if (settings.name == login && AppSession.isSignedIn) {
       return MaterialPageRoute<void>(
         builder: (_) => const HomeScreen(),
@@ -93,7 +90,6 @@ class AppRoutes {
           );
         }
         return _notFound(settings);
-      // ------------------------------------------------------- Modul 1
       case detail:
         final arguments = settings.arguments;
         if (arguments is Item) {
@@ -128,8 +124,6 @@ class AppRoutes {
         }
         return _notFound(settings);
       case addReport:
-        // Argumen: bool isFound, atau ReportFormArgs (isFound + laporan
-        // pasangan untuk mengisi form, dari tombol di halaman Detail).
         final arguments = settings.arguments;
         if (arguments is bool) {
           return MaterialPageRoute<Item>(
@@ -148,7 +142,6 @@ class AppRoutes {
         }
         return _notFound(settings);
       case editReport:
-        // Argumen: laporan yang akan diubah (FR-R04).
         final arguments = settings.arguments;
         if (arguments is Item) {
           return MaterialPageRoute<Item>(
@@ -170,7 +163,6 @@ class AppRoutes {
           builder: (_) => const ProfileScreen(),
           settings: settings,
         );
-      // ----------------------------------------------------------------
       case chatHistory:
         return MaterialPageRoute<void>(
           builder: (_) => const ChatHistoryScreen(),

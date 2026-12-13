@@ -1,21 +1,15 @@
 import 'package:flutter/material.dart';
 
-/// Identitas visual Find!t, diambil langsung dari logo
-/// (`assets/images/logo.png`). Dipakai oleh Splash, Onboarding, dan Login.
 class BrandColors {
   BrandColors._();
 
-  /// Hijau utama (lingkar kaca pembesar & tombol).
   static const green = Color(0xFF086644);
 
-  /// Hijau tua (huruf "Find!t", judul).
   static const greenDeep = Color(0xFF034B2D);
 
-  /// Kuning (gagang kaca pembesar & titik "!").
   static const yellow = Color(0xFFFCBC01);
   static const onYellow = Color(0xFF3A2A00);
 
-  /// Hijau daun (daun pada huruf "F").
   static const leaf = Color(0xFF4E9A4A);
 
   static const mint = Color(0xFFEAF4EC);
@@ -29,7 +23,6 @@ class BrandColors {
   static const dotInactive = Color(0xFFCFE0D4);
 }
 
-/// Path aset logo. Daftarkan folder `assets/images/` di `pubspec.yaml`.
 class BrandAssets {
   BrandAssets._();
   static const logo = 'assets/images/logo.png';
@@ -39,7 +32,6 @@ class BrandAssets {
 
 enum FinditLogoVariant { full, icon, wordmark }
 
-/// Logo Find!t dengan cadangan ikon bila aset belum terdaftar.
 class FinditLogo extends StatelessWidget {
   const FinditLogo({
     super.key,
@@ -76,7 +68,6 @@ class FinditLogo extends StatelessWidget {
   }
 }
 
-/// Hiasan cincin kuning (dari gagang kaca pembesar).
 class BrandRing extends StatelessWidget {
   const BrandRing({super.key, this.size = 40, this.stroke = 8});
   final double size;
@@ -97,7 +88,6 @@ class BrandRing extends StatelessWidget {
   }
 }
 
-/// Hiasan daun (dari huruf "F" pada logo).
 class BrandLeaf extends StatelessWidget {
   const BrandLeaf({super.key, this.width = 34, this.color = BrandColors.leaf});
   final double width;
@@ -127,7 +117,6 @@ class BrandLeaf extends StatelessWidget {
   }
 }
 
-/// Lingkaran polos untuk latar dekoratif.
 class BrandBlob extends StatelessWidget {
   const BrandBlob({super.key, required this.size, required this.color});
   final double size;
@@ -145,7 +134,6 @@ class BrandBlob extends StatelessWidget {
   }
 }
 
-/// Tombol utama berwarna hijau merek.
 class BrandPrimaryButton extends StatelessWidget {
   const BrandPrimaryButton({
     super.key,
@@ -202,7 +190,6 @@ class BrandPrimaryButton extends StatelessWidget {
   }
 }
 
-/// Dekorasi field formulir autentikasi.
 InputDecoration brandInputDecoration({
   String? hint,
   IconData? icon,

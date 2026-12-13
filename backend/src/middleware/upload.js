@@ -24,8 +24,8 @@ const storage = multer.diskStorage({
 const uploadPhotos = multer({
   storage,
   limits: {
-    fileSize: 5 * 1024 * 1024, // 5 MB per foto (NFR-05)
-    files: 3, // Maksimal 3 foto per laporan
+    fileSize: 5 * 1024 * 1024,
+    files: 3,
   },
   fileFilter: (_req, file, cb) => {
     if (!ALLOWED_MIME.has(file.mimetype)) {

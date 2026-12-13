@@ -5,7 +5,6 @@ import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:latlong2/latlong.dart';
 
-/// Representasi gedung atau fasilitas dari OpenStreetMap Overpass API.
 class OverpassBuilding {
   final String name;
   final LatLng center;
@@ -32,7 +31,6 @@ class OverpassBuilding {
         maxLon == null) {
       return false;
     }
-    // Toleransi kecil (~5 meter) di tepi poligon bangunan
     const pad = 0.000045;
     return point.latitude >= (minLat! - pad) &&
         point.latitude <= (maxLat! + pad) &&
@@ -46,6 +44,10 @@ class OverpassBuilding {
 
     final name = (tags['name']?.toString() ?? '').trim();
     if (name.isEmpty) return null;
+    final lowerName = name.toLowerCase();
+    if (lowerName == 'universitas andalas' || lowerName == 'unand') {
+      return null;
+    }
 
     double? lat;
     double? lon;
@@ -73,8 +75,7 @@ class OverpassBuilding {
     }
 
     final isBuilding = tags.containsKey('building') ||
-        (tags['amenity']?.toString() == 'library') ||
-        (tags['amenity']?.toString() == 'university');
+        (tags['amenity']?.toString() == 'library');
 
     return OverpassBuilding(
       name: name,
@@ -88,9 +89,6 @@ class OverpassBuilding {
   }
 }
 
-/// Service Overpass API (ekosistem OpenStreetMap) khusus wilayah Universitas Andalas.
-/// Mengambil dan men-cache seluruh gedung/fasilitas bernama di kawasan Unand
-/// agar deteksi saat pin digeser berjalan instan dan akurat (Gedung D, H, dll.).
 class OverpassService {
   const OverpassService();
 
@@ -101,16 +99,21 @@ class OverpassService {
 
   static const String _userAgent = 'FindItUnandApp/1.0 (id.ac.unand.find_it)';
 
-  /// Kotak batas wilayah Kampus Universitas Andalas (south,west,north,east)
   static const String _unandBbox = '-0.9320,100.4400,-0.8980,100.4780';
 
   static List<OverpassBuilding>? _cachedBuildings;
   static Future<List<OverpassBuilding>>? _inFlightLoad;
+  static DateTime? _failedCooldownUntil;
 
-  /// Mengambil daftar gedung & fasilitas bernama di kawasan Unand (di-cache di memori).
+  bool get hasCache => _cachedBuildings != null;
+
   Future<List<OverpassBuilding>> getUnandBuildings() {
     if (_cachedBuildings != null) {
       return Future.value(_cachedBuildings!);
+    }
+    if (_failedCooldownUntil != null &&
+        DateTime.now().isBefore(_failedCooldownUntil!)) {
+      return Future.value(const []);
     }
     _inFlightLoad ??= _fetchUnandBuildings().whenComplete(() {
       _inFlightLoad = null;
@@ -118,7 +121,6 @@ class OverpassService {
     return _inFlightLoad!;
   }
 
-  /// Mencari gedung/fasilitas tepat di bawah atau dekat koordinat [point].
   Future<OverpassBuilding?> findBuildingAt(
     LatLng point, {
     double maxDistanceMeters = 45.0,
@@ -131,7 +133,6 @@ class OverpassService {
     );
   }
 
-  /// Pencocokan murni koordinat terhadap daftar gedung Overpass.
   static OverpassBuilding? matchBuildingAt(
     LatLng point,
     List<OverpassBuilding> buildings, {
@@ -148,10 +149,13 @@ class OverpassService {
       final meters = distance.as(LengthUnit.Meter, point, b.center);
       if (!inside && meters > maxDistanceMeters) continue;
 
-      // Prioritaskan objek yang benar-benar membungkus pin & bertipe gedung
-      double score = meters;
-      if (inside) score -= 1000.0;
-      if (b.isBuilding) score -= 200.0;
+      final areaSpan = (b.minLat != null && b.maxLat != null && b.minLon != null && b.maxLon != null)
+          ? ((b.maxLat! - b.minLat!).abs() + (b.maxLon! - b.minLon!).abs()) * 100000
+          : 50.0;
+
+      double score = meters + areaSpan;
+      if (inside) score -= 2000.0;
+      if (b.isBuilding) score -= 300.0;
 
       if (score < bestScore) {
         bestScore = score;
@@ -183,7 +187,7 @@ class OverpassService {
               headers: headers,
               body: {'data': query},
             )
-            .timeout(const Duration(seconds: 12));
+            .timeout(const Duration(seconds: 4));
 
         if (response.statusCode != 200) continue;
 
@@ -207,6 +211,7 @@ class OverpassService {
       }
     }
 
+    _failedCooldownUntil = DateTime.now().add(const Duration(minutes: 2));
     return const [];
   }
 }

@@ -1,13 +1,7 @@
 import 'dart:typed_data';
 
-/// Siklus status laporan. Dipakai bersama oleh Modul 1, 2, dan 3.
-///
-/// Catatan: "ditutup pemilik" (barang ketemu sendiri / batal) memakai status
-/// [resolved] + [Item.closedReason], sehingga enum ini tidak berubah dan
-/// `switch` di modul lain tetap lengkap.
 enum ReportStatus { active, inVerification, resolved, expired, removed }
 
-/// Keberadaan barang temuan saat ini (FR-R01, khusus laporan Found).
 enum ItemKeeping {
   withFinder('Dibawa penemu'),
   atSecurityPost('Dititipkan di pos keamanan / TU');
@@ -16,15 +10,12 @@ enum ItemKeeping {
   final String label;
 }
 
-/// Satu entri riwayat edit (FR-R04). Yang dicatat hanya NAMA field yang
-/// berubah, bukan nilai lamanya, agar transparan tanpa membocorkan data.
 class ReportEdit {
   final DateTime at;
   final List<String> fields;
   const ReportEdit({required this.at, required this.fields});
 }
 
-/// Model laporan tunggal (Lost/Found) untuk seluruh aplikasi.
 class Item {
   final String id;
   final String nameItem;
@@ -34,13 +25,10 @@ class Item {
   final bool isFound;
   final String category;
 
-  /// Waktu kejadian. Untuk laporan Lost ini adalah AWAL rentang waktu.
   final DateTime? eventDate;
 
-  /// Akhir rentang waktu kejadian (opsional, umumnya laporan Lost).
   final DateTime? eventEndDate;
 
-  /// 0–3 foto laporan; foto pertama dipakai sebagai sampul.
   final List<Uint8List> photos;
   final String? assetPath;
   final String? color;
@@ -50,37 +38,29 @@ class Item {
   final String? category2;
   final String? ownerId;
 
-  /// Detail pembeda rahasia. Hanya untuk verifikasi klaim (Modul 3).
   final List<String> verificationDetails;
   final double? latitude;
   final double? longitude;
 
-  /// True bila titik lokasi hanya perkiraan (pelapor tidak yakin / tanpa pin).
   final bool isLocationApproximate;
 
   ReportStatus status;
   final bool isOwner;
 
-  // ---- Field khusus laporan Found ----
   final ItemKeeping? keeping;
 
-  /// Keterangan tempat penitipan, mis. "Pos satpam Gedung F".
   final String? keepingNote;
 
-  /// Metadata foto kamera pertama (validasi FR-R11).
   final DateTime? photoTakenAt;
   final double? photoLat;
   final double? photoLng;
 
-  /// True bila ada foto Found yang tidak diambil langsung dengan kamera.
   final bool hasUnverifiedPhoto;
 
-  // ---- Metadata siklus hidup ----
   final DateTime? createdAt;
   final DateTime? updatedAt;
   final DateTime? expiresAt;
 
-  /// Alasan laporan ditutup oleh pemilik (status [ReportStatus.resolved]).
   final String? closedReason;
   final List<ReportEdit> editHistory;
 
@@ -124,19 +104,13 @@ class Item {
            ? List.unmodifiable(photos)
            : (imageData == null ? const [] : List.unmodifiable([imageData]));
 
-  /// Foto sampul. Tetap tersedia agar kode Modul 2/3 yang membaca
-  /// `imageData` tidak perlu diubah.
   Uint8List? get imageData => photos.isEmpty ? null : photos.first;
 
   bool get hasCoordinates => latitude != null && longitude != null;
 
-  /// Detail pembeda utama (bentuk tunggal dari [verificationDetails]).
   String? get secretDetail =>
       verificationDetails.isEmpty ? null : verificationDetails.first;
 
-  /// Kepemilikan laporan, berdasarkan [ownerId] yang dicatat saat laporan
-  /// dibuat. [isOwner] tidak dipakai di sini: nilainya ikut tersimpan di
-  /// laporan, sehingga akun lain yang login berikutnya ikut dianggap pemilik.
   bool isOwnedBy(String? userId) =>
       userId != null && ownerId != null && ownerId == userId;
 
@@ -173,8 +147,6 @@ class Item {
     ReportStatus.removed => 'Disembunyikan',
   };
 
-  /// Salinan dengan perubahan. Untuk mengosongkan nilai opsional gunakan
-  /// flag `clear...`, karena `null` berarti "tidak diubah".
   Item copyWith({
     String? nameItem,
     String? subtitle,

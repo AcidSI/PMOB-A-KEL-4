@@ -4,8 +4,6 @@ import 'package:flutter/material.dart';
 
 import 'package:find_it/modules/reporting/widgets/report_theme.dart';
 
-/// Avatar pengguna: foto profil bila ada, selain itu inisial nama.
-/// Dipakai di header Beranda dan kartu identitas Profil.
 class UserAvatar extends StatelessWidget {
   const UserAvatar({
     super.key,
@@ -49,7 +47,6 @@ class UserAvatar extends StatelessWidget {
                 photo,
                 fit: BoxFit.cover,
                 gaplessPlayback: true,
-                // Hemat memori: decode sesuai ukuran tampil.
                 cacheWidth: (size * MediaQuery.devicePixelRatioOf(context))
                     .round(),
                 errorBuilder: (context, error, stackTrace) => fallback,

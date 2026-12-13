@@ -5,7 +5,6 @@ const { refreshMatches } = require('../services/matchingEngine');
 
 const router = express.Router();
 
-// GET /api/matches — daftar kecocokan milik pengguna
 router.get('/', requireAuth, async (req, res, next) => {
   try {
     const [rows] = await pool.query(
@@ -26,7 +25,6 @@ router.get('/', requireAuth, async (req, res, next) => {
   }
 });
 
-// POST /api/matches/refresh
 router.post('/refresh', requireAuth, async (_req, res, next) => {
   try {
     const result = await refreshMatches();
@@ -36,7 +34,6 @@ router.post('/refresh', requireAuth, async (_req, res, next) => {
   }
 });
 
-// PATCH /api/matches/:id/view
 router.patch('/:id/view', requireAuth, async (req, res, next) => {
   try {
     await pool.query(
@@ -49,7 +46,6 @@ router.patch('/:id/view', requireAuth, async (req, res, next) => {
   }
 });
 
-// PATCH /api/matches/:id/dismiss
 router.patch('/:id/dismiss', requireAuth, async (req, res, next) => {
   try {
     const [rows] = await pool.query(

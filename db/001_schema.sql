@@ -1,10 +1,3 @@
--- ============================================================================
--- Find!t — Skema Database Relasional Lengkap (26 Tabel · 34 Relasi)
--- Target DBMS : MySQL 8.0+ / MariaDB 10.11+
--- Charset     : utf8mb4 / utf8mb4_unicode_ci
--- Catatan     : Semua DATETIME disimpan dalam UTC. Tanpa Firebase Database.
--- ============================================================================
-
 CREATE DATABASE IF NOT EXISTS `findit`
   DEFAULT CHARACTER SET utf8mb4
   DEFAULT COLLATE utf8mb4_unicode_ci;
@@ -43,11 +36,6 @@ DROP TABLE IF EXISTS `allowed_email_domains`;
 
 SET FOREIGN_KEY_CHECKS = 1;
 
--- ============================================================================
--- A. DATA MASTER (7 TABEL + allowed_email_domains + campus_landmarks)
--- ============================================================================
-
--- 1. allowed_email_domains
 CREATE TABLE `allowed_email_domains` (
   `domain`     VARCHAR(100) NOT NULL,
   `role`       ENUM('student', 'staff') NOT NULL,
@@ -57,7 +45,6 @@ CREATE TABLE `allowed_email_domains` (
   UNIQUE KEY `uk_allowed_email_domain_role` (`domain`, `role`)
 ) ENGINE=InnoDB;
 
--- 2. categories
 CREATE TABLE `categories` (
   `id`           VARCHAR(40) NOT NULL,
   `name`         VARCHAR(60) NOT NULL,
@@ -72,7 +59,6 @@ CREATE TABLE `categories` (
   UNIQUE KEY `uk_categories_name` (`name`)
 ) ENGINE=InnoDB;
 
--- 3. category_keywords (FK #1)
 CREATE TABLE `category_keywords` (
   `category_id` VARCHAR(40) NOT NULL,
   `keyword`     VARCHAR(40) NOT NULL,
@@ -82,7 +68,6 @@ CREATE TABLE `category_keywords` (
     ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
--- 4. category_relations (FK #2, #3)
 CREATE TABLE `category_relations` (
   `category_a` VARCHAR(40) NOT NULL,
   `category_b` VARCHAR(40) NOT NULL,
@@ -96,7 +81,6 @@ CREATE TABLE `category_relations` (
     ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
--- 5. item_colors
 CREATE TABLE `item_colors` (
   `id`          VARCHAR(20) NOT NULL,
   `name`        VARCHAR(30) NOT NULL,
@@ -106,7 +90,6 @@ CREATE TABLE `item_colors` (
   UNIQUE KEY `uk_item_colors_name` (`name`)
 ) ENGINE=InnoDB;
 
--- 6. color_keywords (FK #4)
 CREATE TABLE `color_keywords` (
   `color_id` VARCHAR(20) NOT NULL,
   `keyword`  VARCHAR(30) NOT NULL,
@@ -116,7 +99,6 @@ CREATE TABLE `color_keywords` (
     ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
--- 7. campus_landmarks
 CREATE TABLE `campus_landmarks` (
   `id`         SMALLINT UNSIGNED NOT NULL AUTO_INCREMENT,
   `name`       VARCHAR(80) NOT NULL,
@@ -128,7 +110,6 @@ CREATE TABLE `campus_landmarks` (
   UNIQUE KEY `uk_campus_landmarks_name` (`name`)
 ) ENGINE=InnoDB;
 
--- 8. landmark_aliases (FK #5)
 CREATE TABLE `landmark_aliases` (
   `landmark_id` SMALLINT UNSIGNED NOT NULL,
   `alias`       VARCHAR(40) NOT NULL,
@@ -140,7 +121,6 @@ CREATE TABLE `landmark_aliases` (
     ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
--- 9. search_synonyms
 CREATE TABLE `search_synonyms` (
   `word`     VARCHAR(30) NOT NULL,
   `group_no` SMALLINT NOT NULL,
@@ -148,7 +128,6 @@ CREATE TABLE `search_synonyms` (
   KEY `idx_search_synonyms_group` (`group_no`)
 ) ENGINE=InnoDB;
 
--- 10. app_settings
 CREATE TABLE `app_settings` (
   `setting_key`   VARCHAR(60) NOT NULL,
   `setting_value` VARCHAR(255) NOT NULL,
@@ -157,11 +136,6 @@ CREATE TABLE `app_settings` (
   PRIMARY KEY (`setting_key`)
 ) ENGINE=InnoDB;
 
--- ============================================================================
--- B. MODUL AUTH & PROFIL (5 TABEL + allowed_email_domains)
--- ============================================================================
-
--- 11. users (FK #6)
 CREATE TABLE `users` (
   `id`                   CHAR(36) NOT NULL,
   `email`                VARCHAR(254) NOT NULL,
@@ -189,7 +163,6 @@ CREATE TABLE `users` (
     ON DELETE RESTRICT ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
--- 12. auth_tokens (FK #7)
 CREATE TABLE `auth_tokens` (
   `id`         CHAR(36) NOT NULL,
   `user_id`    CHAR(36) NOT NULL,
@@ -206,7 +179,6 @@ CREATE TABLE `auth_tokens` (
     ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
--- 13. login_attempts (FK #8)
 CREATE TABLE `login_attempts` (
   `id`           BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   `identity_key` VARCHAR(254) NOT NULL,
@@ -223,7 +195,6 @@ CREATE TABLE `login_attempts` (
     ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
--- 14. user_sessions (FK #9)
 CREATE TABLE `user_sessions` (
   `id`                  CHAR(36) NOT NULL,
   `user_id`             CHAR(36) NOT NULL,
@@ -248,7 +219,6 @@ CREATE TABLE `user_sessions` (
     ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
--- 15. privacy_consents (FK #10)
 CREATE TABLE `privacy_consents` (
   `id`             BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   `user_id`        CHAR(36) NOT NULL,
@@ -262,11 +232,6 @@ CREATE TABLE `privacy_consents` (
     ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
--- ============================================================================
--- C. MODUL 1 & 2: REPORTING, LOCATION & MODERASI (6 TABEL)
--- ============================================================================
-
--- 16. reports (FK #11, #12, #13, #14, #15, #16)
 CREATE TABLE `reports` (
   `id`                      VARCHAR(64) NOT NULL,
   `type`                    ENUM('lost', 'found') NOT NULL,
@@ -332,7 +297,6 @@ CREATE TABLE `reports` (
     ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
--- 17. report_private (FK #17)
 CREATE TABLE `report_private` (
   `report_id`          VARCHAR(64) NOT NULL,
   `secret_detail`      VARCHAR(150) NULL,
@@ -344,7 +308,6 @@ CREATE TABLE `report_private` (
     ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
--- 18. report_photos (FK #18)
 CREATE TABLE `report_photos` (
   `id`          CHAR(36) NOT NULL,
   `report_id`   VARCHAR(64) NOT NULL,
@@ -365,7 +328,6 @@ CREATE TABLE `report_photos` (
     ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
--- 19. report_edits (FK #19)
 CREATE TABLE `report_edits` (
   `id`        BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   `report_id` VARCHAR(64) NOT NULL,
@@ -378,7 +340,6 @@ CREATE TABLE `report_edits` (
     ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
--- 20. report_reminders (FK #20)
 CREATE TABLE `report_reminders` (
   `report_id`     VARCHAR(64) NOT NULL,
   `kind`          ENUM('expiring', 'expired') NOT NULL,
@@ -391,7 +352,6 @@ CREATE TABLE `report_reminders` (
     ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
--- 21. report_flags (FK #21, #22)
 CREATE TABLE `report_flags` (
   `id`               CHAR(36) NOT NULL,
   `report_id`        VARCHAR(64) NOT NULL,
@@ -414,11 +374,6 @@ CREATE TABLE `report_flags` (
     ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
--- ============================================================================
--- D. MODUL 3: MATCHING, CLAIM & NOTIFICATIONS (5 TABEL)
--- ============================================================================
-
--- 22. matches (FK #23, #24)
 CREATE TABLE `matches` (
   `id`                  CHAR(36) NOT NULL,
   `lost_report_id`      VARCHAR(64) NOT NULL,
@@ -441,13 +396,12 @@ CREATE TABLE `matches` (
   CONSTRAINT `chk_matches_types` CHECK (`lost_type` = 'lost' AND `found_type` = 'found'),
   CONSTRAINT `fk_matches_lost_report`
     FOREIGN KEY (`lost_report_id`, `lost_type`) REFERENCES `reports` (`id`, `type`)
-    ON DELETE CASCADE ON UPDATE CASCADE,
+    ON DELETE CASCADE ON UPDATE RESTRICT,
   CONSTRAINT `fk_matches_found_report`
     FOREIGN KEY (`found_report_id`, `found_type`) REFERENCES `reports` (`id`, `type`)
-    ON DELETE CASCADE ON UPDATE CASCADE
+    ON DELETE CASCADE ON UPDATE RESTRICT
 ) ENGINE=InnoDB;
 
--- 23. claims (FK #25, #26, #27)
 CREATE TABLE `claims` (
   `id`                      CHAR(36) NOT NULL,
   `match_id`                CHAR(36) NOT NULL,
@@ -482,13 +436,12 @@ CREATE TABLE `claims` (
     ON DELETE CASCADE ON UPDATE CASCADE,
   CONSTRAINT `fk_claims_found_report`
     FOREIGN KEY (`found_report_id`, `found_type`) REFERENCES `reports` (`id`, `type`)
-    ON DELETE CASCADE ON UPDATE CASCADE,
+    ON DELETE CASCADE ON UPDATE RESTRICT,
   CONSTRAINT `fk_claims_claimant`
     FOREIGN KEY (`claimant_id`) REFERENCES `users` (`id`)
     ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
--- 24. claim_comments (FK #28, #29)
 CREATE TABLE `claim_comments` (
   `id`         CHAR(36) NOT NULL,
   `claim_id`   CHAR(36) NOT NULL,
@@ -506,7 +459,6 @@ CREATE TABLE `claim_comments` (
     ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
--- 25. claim_suspensions (FK #30)
 CREATE TABLE `claim_suspensions` (
   `id`         BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
   `user_id`    CHAR(36) NOT NULL,
@@ -521,7 +473,6 @@ CREATE TABLE `claim_suspensions` (
     ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
--- 26. notifications (FK #31, #32, #33, #34)
 CREATE TABLE `notifications` (
   `id`           CHAR(36) NOT NULL,
   `recipient_id` CHAR(36) NOT NULL,
@@ -553,19 +504,10 @@ CREATE TABLE `notifications` (
     ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
--- ============================================================================
--- E. SEED DATA AWAL (DOMAIN EMAIL UNAND, 10 KATEGORI BAKU, WARNA & LANDMARK)
--- ============================================================================
-
 INSERT INTO `allowed_email_domains` (`domain`, `role`, `is_active`) VALUES
   ('student.unand.ac.id', 'student', 1),
-  ('unand.ac.id', 'staff', 1),
-  ('fti.unand.ac.id', 'staff', 1),
-  ('eng.unand.ac.id', 'staff', 1),
-  ('fmipa.unand.ac.id', 'staff', 1),
-  ('fekon.unand.ac.id', 'staff', 1),
-  ('fk.unand.ac.id', 'staff', 1),
-  ('law.unand.ac.id', 'staff', 1);
+  ('it.unand.ac.id', 'staff', 1),
+  ('unand.ac.id', 'staff', 1);
 
 INSERT INTO `categories` (`id`, `name`, `examples`, `is_sensitive`, `is_fallback`, `sort_order`) VALUES
   ('wallet_card',   'Dompet & Kartu',                'Dompet, KTM, KTP, SIM, ATM',          1, 0, 1),

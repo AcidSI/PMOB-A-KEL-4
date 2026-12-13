@@ -3,10 +3,6 @@ import 'package:find_it/modules/home_discovery/utils/report_search.dart';
 import 'package:find_it/modules/location_discovery/utils/campus_locations.dart';
 import 'package:find_it/modules/reporting/domain/report_rules.dart';
 
-/// Aturan daftar "Laporan terbaru" di Beranda, sebagai fungsi murni (tanpa
-/// Flutter) agar mudah diuji.
-
-/// Filter jenis laporan (saklar Semua / Hilang / Ditemukan).
 enum ReportTypeFilter {
   all('Semua'),
   lost('Hilang'),
@@ -22,16 +18,11 @@ enum ReportTypeFilter {
   };
 }
 
-/// Filter dari panel filter (ikon di kotak pencarian): lokasi kampus,
-/// waktu kejadian, dan apakah laporan yang sudah selesai ikut tampil.
 class HomeFilters {
-  /// Nama landmark dari [CampusLocations.landmarks]. Null = semua lokasi.
   final String? landmark;
 
-  /// Laporan dengan waktu kejadian dalam N hari terakhir. Null = kapan saja.
   final int? withinDays;
 
-  /// True = laporan berstatus selesai (barang sudah kembali) ikut tampil.
   final bool showResolved;
 
   const HomeFilters({
@@ -40,7 +31,6 @@ class HomeFilters {
     this.showResolved = false,
   });
 
-  /// Radius di sekitar landmark yang masih dianggap "di lokasi itu".
   static const double landmarkRadiusMeters = 300;
 
   static const Map<int, String> dayOptions = {
@@ -56,7 +46,6 @@ class HomeFilters {
 
   String? get dayLabel => withinDays == null ? null : dayOptions[withinDays];
 
-  /// Cocok lokasi & waktu (status diatur oleh [HomeFeed]).
   bool matches(Item item, DateTime now) {
     final place = landmark;
     if (place != null && !_isNear(item, place)) return false;
@@ -70,7 +59,6 @@ class HomeFilters {
     return true;
   }
 
-  /// Dekat landmark berdasarkan titik peta, atau namanya disebut di lokasi.
   static bool _isNear(Item item, String place) {
     if (item.location.toLowerCase().contains(place.toLowerCase())) return true;
     final point = CampusLocations.landmarks[place];
@@ -103,7 +91,6 @@ class HomeFilters {
   HomeFilters withoutResolved() => copyWith(showResolved: false);
 }
 
-/// Semua kriteria daftar Beranda dalam satu objek.
 class HomeFeedQuery {
   const HomeFeedQuery({
     this.text = '',
@@ -115,7 +102,6 @@ class HomeFeedQuery {
   final String text;
   final ReportTypeFilter type;
 
-  /// Nama kategori; null = semua.
   final String? category;
   final HomeFilters filters;
 
@@ -123,7 +109,6 @@ class HomeFeedQuery {
 
   bool get hasKeywords => words.isNotEmpty;
 
-  /// Ada kriteria apa pun selain bawaan.
   bool get isActive =>
       hasKeywords ||
       type != ReportTypeFilter.all ||
@@ -134,27 +119,15 @@ class HomeFeedQuery {
 class HomeFeed {
   HomeFeed._();
 
-  /// Laporan yang layak tampil di daftar publik Beranda.
-  ///
-  /// - Dihapus: tidak pernah tampil (sudah disaring repository).
-  /// - Kedaluwarsa: tidak tampil di daftar; pemiliknya melihatnya di kartu
-  ///   "Laporan saya" untuk diperpanjang.
-  /// - Selesai: disembunyikan kecuali [HomeFilters.showResolved].
-  /// - Aktif & dalam verifikasi: tampil.
   static bool isListed(Item item, HomeFilters filters) => switch (item.status) {
     ReportStatus.active || ReportStatus.inVerification => true,
     ReportStatus.resolved => filters.showResolved,
     ReportStatus.expired || ReportStatus.removed => false,
   };
 
-  /// Waktu untuk urutan "terbaru": waktu dilaporkan, lalu waktu kejadian.
   static DateTime sortTime(Item item) =>
       item.createdAt ?? item.eventDate ?? DateTime(2000);
 
-  /// Daftar akhir: disaring lalu diurutkan.
-  ///
-  /// Tanpa kata kunci: terbaru dulu. Dengan kata kunci: paling cocok dulu,
-  /// bila skor sama tetap terbaru dulu.
   static List<Item> build(
     Iterable<Item> items,
     HomeFeedQuery query,
@@ -187,9 +160,6 @@ class HomeFeed {
       item.category == category ||
       item.category2 == category;
 
-  /// Laporan milik pengguna untuk kartu "Laporan saya", yang perlu
-  /// perhatian lebih dulu: kedaluwarsa → segera berakhir → diverifikasi →
-  /// aktif. Laporan selesai/dihapus tidak ikut.
   static List<Item> myHighlights(Iterable<Item> owned, DateTime now) {
     int priority(Item item) {
       if (item.status == ReportStatus.expired) return 0;
@@ -220,8 +190,6 @@ class HomeFeed {
     'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
   ];
 
-  /// "Baru saja", "5 menit lalu", "3 jam lalu", "Kemarin", "4 hari lalu",
-  /// lalu tanggal ("12 Des", atau "12 Des 2025" bila beda tahun).
   static String relativeTime(DateTime? time, DateTime now) {
     if (time == null) return '';
     final diff = now.difference(time);
@@ -237,7 +205,6 @@ class HomeFeed {
     return time.year == now.year ? label : '$label ${time.year}';
   }
 
-  /// Sapaan menurut jam (WIB setempat).
   static String greeting(DateTime now) {
     final hour = now.hour;
     if (hour < 4) return 'Selamat malam,';

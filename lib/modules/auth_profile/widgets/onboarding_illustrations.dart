@@ -2,9 +2,6 @@
 
 import 'package:find_it/core/widgets/brand/findit_brand.dart';
 
-/// Ilustrasi onboarding. Masing-masing digambar pada kanvas tetap
-/// [OnboardingIllustration.designSize] lalu diskalakan (FittedBox), sehingga
-/// proporsinya sama di HP kecil maupun besar.
 class OnboardingIllustration extends StatelessWidget {
   const OnboardingIllustration({
     super.key,
@@ -37,9 +34,6 @@ class OnboardingIllustration extends StatelessWidget {
   }
 }
 
-// ------------------------------------------------------------ Halaman 1
-
-/// "Laporkan dalam hitungan menit": ponsel berisi form laporan.
 class ReportIllustration extends StatelessWidget {
   const ReportIllustration({super.key});
 
@@ -182,9 +176,6 @@ class _MiniPill extends StatelessWidget {
   }
 }
 
-// ------------------------------------------------------------ Halaman 2
-
-/// "Dicocokkan otomatis": kartu Hilang & Ditemukan disambung.
 class MatchIllustration extends StatelessWidget {
   const MatchIllustration({super.key});
 
@@ -376,9 +367,6 @@ class _NotificationHint extends StatelessWidget {
   }
 }
 
-// ------------------------------------------------------------ Halaman 3
-
-/// "Kembali ke pemilik yang sah": perisai + tiga tahap klaim.
 class ReturnIllustration extends StatelessWidget {
   const ReturnIllustration({super.key});
 
@@ -507,8 +495,6 @@ class _StepsCard extends StatelessWidget {
     );
   }
 }
-
-// ------------------------------------------------------------ Umum
 
 class _FloatingChip extends StatelessWidget {
   const _FloatingChip({

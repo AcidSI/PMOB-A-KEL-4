@@ -55,34 +55,37 @@ async function attachPhotosAndEdits(reports) {
   }));
 }
 
-// GET /api/reports
 router.get('/', optionalAuth, async (req, res, next) => {
   try {
     const viewerId = req.user?.id || null;
     const { type, categoryId, q } = req.query;
 
     const where = [
-      `status <> 'removed'`,
-      `(status <> 'expired' OR owner_id = ?)`,
+      `r.status <> 'removed'`,
+      `(r.status <> 'expired' OR r.owner_id = ?)`,
     ];
     const params = [viewerId || ''];
 
     if (type === 'lost' || type === 'found') {
-      where.push('type = ?');
+      where.push('r.type = ?');
       params.push(type);
     }
     if (categoryId) {
-      where.push('category_id = ?');
+      where.push('r.category_id = ?');
       params.push(String(categoryId));
     }
     if (q) {
-      where.push('(name LIKE ? OR description LIKE ? OR location_text LIKE ?)');
+      where.push('(r.name LIKE ? OR r.description LIKE ? OR r.location_text LIKE ?)');
       const like = `%${String(q).trim()}%`;
       params.push(like, like, like);
     }
 
     const [rows] = await pool.query(
-      `SELECT * FROM reports WHERE ${where.join(' AND ')} ORDER BY created_at DESC`,
+      `SELECT r.*, u.full_name AS owner_name
+         FROM reports r
+         LEFT JOIN users u ON u.id = r.owner_id
+        WHERE ${where.join(' AND ')}
+        ORDER BY r.created_at DESC`,
       params
     );
     const enriched = await attachPhotosAndEdits(rows);
@@ -92,11 +95,13 @@ router.get('/', optionalAuth, async (req, res, next) => {
   }
 });
 
-// GET /api/reports/:id
 router.get('/:id', optionalAuth, async (req, res, next) => {
   try {
     const [rows] = await pool.query(
-      `SELECT * FROM reports WHERE id = ? AND status <> 'removed'`,
+      `SELECT r.*, u.full_name AS owner_name
+         FROM reports r
+         LEFT JOIN users u ON u.id = r.owner_id
+        WHERE r.id = ? AND r.status <> 'removed'`,
       [req.params.id]
     );
     if (rows.length === 0) {
@@ -104,7 +109,6 @@ router.get('/:id', optionalAuth, async (req, res, next) => {
     }
     const [report] = await attachPhotosAndEdits(rows);
 
-    // Detail rahasia (`report_private`) hanya dikirim kepada pemilik laporan.
     if (req.user?.id === report.owner_id) {
       const [priv] = await pool.query(
         `SELECT secret_detail, no_secret_declared
@@ -121,7 +125,6 @@ router.get('/:id', optionalAuth, async (req, res, next) => {
   }
 });
 
-// POST /api/reports (multipart/form-data atau JSON)
 router.post(
   '/',
   requireAuth,
@@ -211,7 +214,6 @@ router.post(
         );
       }
 
-      // Jalankan mesin pencocokan otomatis (FR-M01 & FR-M02).
       const matchResult = await refreshMatches();
 
       const [rows] = await pool.query(`SELECT * FROM reports WHERE id = ?`, [
@@ -228,7 +230,6 @@ router.post(
   }
 );
 
-// PATCH /api/reports/:id — edit laporan & catat `report_edits`
 router.patch('/:id', requireAuth, async (req, res, next) => {
   try {
     const [rows] = await pool.query(`SELECT * FROM reports WHERE id = ?`, [
@@ -298,7 +299,6 @@ router.patch('/:id', requireAuth, async (req, res, next) => {
   }
 });
 
-// DELETE /api/reports/:id — soft delete (status = removed)
 router.delete('/:id', requireAuth, async (req, res, next) => {
   try {
     const [rows] = await pool.query(`SELECT * FROM reports WHERE id = ?`, [
@@ -334,7 +334,6 @@ router.delete('/:id', requireAuth, async (req, res, next) => {
   }
 });
 
-// POST /api/reports/:id/flag — laporkan konten mencurigakan (FR-L08)
 router.post('/:id/flag', requireAuth, async (req, res, next) => {
   try {
     const reason = String(req.body.reason || 'other');

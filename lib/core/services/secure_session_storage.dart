@@ -3,32 +3,36 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
-/// Penyimpanan sesi terenkripsi menggunakan `flutter_secure_storage`
-/// (Android Keystore / EncryptedSharedPreferences).
-///
-/// Menyimpan email sesi aktif, access/refresh token (siap disambungkan ke
-/// REST API `user_sessions`), serta status onboarding agar tidak hilang
-/// saat aplikasi ditutup. Pada lingkungan unit/widget test tanpa platform
-/// channel, operasi gagal secara aman tanpa melempar exception.
 class SecureSessionStorage {
   SecureSessionStorage._();
 
   static final SecureSessionStorage instance = SecureSessionStorage._();
 
   static const _sessionEmailKey = 'findit.session.email';
+  static const _sessionUserIdKey = 'findit.session.user_id';
+  static const _sessionIdKey = 'findit.session.session_id';
   static const _accessTokenKey = 'findit.session.access_token';
   static const _refreshTokenKey = 'findit.session.refresh_token';
+  static const _serverUrlKey = 'findit.server.base_url';
   static const _onboardingKey = 'findit.onboarding.completed';
 
   final FlutterSecureStorage _storage = const FlutterSecureStorage();
 
   Future<void> saveSession({
     required String email,
+    String? serverUserId,
+    String? sessionId,
     String? accessToken,
     String? refreshToken,
   }) async {
     try {
       await _storage.write(key: _sessionEmailKey, value: email);
+      if (serverUserId != null) {
+        await _storage.write(key: _sessionUserIdKey, value: serverUserId);
+      }
+      if (sessionId != null) {
+        await _storage.write(key: _sessionIdKey, value: sessionId);
+      }
       if (accessToken != null) {
         await _storage.write(key: _accessTokenKey, value: accessToken);
       }
@@ -65,9 +69,48 @@ class SecureSessionStorage {
     }
   }
 
+  Future<String?> readServerUserId() async {
+    try {
+      return await _storage.read(key: _sessionUserIdKey);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  Future<String?> readSessionId() async {
+    try {
+      return await _storage.read(key: _sessionIdKey);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  Future<String?> readServerUrl() async {
+    try {
+      return await _storage.read(key: _serverUrlKey);
+    } catch (e) {
+      return null;
+    }
+  }
+
+  Future<void> saveServerUrl(String url) async {
+    try {
+      final cleaned = url.trim();
+      if (cleaned.isEmpty) {
+        await _storage.delete(key: _serverUrlKey);
+      } else {
+        await _storage.write(key: _serverUrlKey, value: cleaned);
+      }
+    } catch (e) {
+      debugPrint('SecureSessionStorage.saveServerUrl skipped: $e');
+    }
+  }
+
   Future<void> clearSession() async {
     try {
       await _storage.delete(key: _sessionEmailKey);
+      await _storage.delete(key: _sessionUserIdKey);
+      await _storage.delete(key: _sessionIdKey);
       await _storage.delete(key: _accessTokenKey);
       await _storage.delete(key: _refreshTokenKey);
     } catch (e) {

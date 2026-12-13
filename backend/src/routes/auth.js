@@ -1,17 +1,43 @@
 const crypto = require('crypto');
 const express = require('express');
 const bcrypt = require('bcryptjs');
+const jwt = require('jsonwebtoken');
 const { v4: uuidv4 } = require('uuid');
 
 const { pool } = require('../config/db');
 const { signAccessToken, requireAuth } = require('../middleware/auth');
+const { isSmtpConfigured, sendOtpEmail, sendPasswordResetOtpEmail } = require('../services/mailer');
 
 const router = express.Router();
 
-const STUDENT_LOCAL_REGEX = /^(\d{10})_([a-z]+)$/;
+const OTP_EXPIRY_MS = 10 * 60 * 1000;
+const OTP_COOLDOWN_MS = 60 * 1000;
+const OTP_MAX_ATTEMPTS = 5;
+
+const pendingOtps = new Map();
 
 function sha256(value) {
   return crypto.createHash('sha256').update(value).digest('hex');
+}
+
+function generateOtpCode() {
+  return String(crypto.randomInt(100000, 1000000));
+}
+
+function signRegistrationToken({ email, domain, role }) {
+  return jwt.sign(
+    { purpose: 'register', email, domain, role },
+    process.env.JWT_ACCESS_SECRET,
+    { expiresIn: '15m' }
+  );
+}
+
+function verifyRegistrationToken(token) {
+  const payload = jwt.verify(token, process.env.JWT_ACCESS_SECRET);
+  if (!payload || payload.purpose !== 'register' || !payload.email) {
+    throw new Error('Token registrasi tidak valid.');
+  }
+  return payload;
 }
 
 function sanitizeUser(row) {
@@ -28,23 +54,23 @@ function sanitizeUser(row) {
   };
 }
 
-// POST /api/auth/register
-router.post('/register', async (req, res, next) => {
+router.post('/request-otp', async (req, res, next) => {
   try {
     const email = String(req.body.email || '')
       .trim()
       .toLowerCase();
-    const fullName = String(req.body.fullName || '')
-      .trim()
-      .replace(/\s+/g, ' ');
-    const password = String(req.body.password || '');
-    const campusIdInput = String(req.body.campusId || '').trim();
-    const policyVersion = String(req.body.policyVersion || '1.0');
 
     if (!email.includes('@')) {
       return res.status(400).json({ error: 'Format email kampus tidak valid.' });
     }
     const [localPart, domain] = email.split('@');
+    if (
+      !localPart ||
+      !domain ||
+      !/^[a-z0-9](?:[a-z0-9._+-]*[a-z0-9])?$/.test(localPart)
+    ) {
+      return res.status(400).json({ error: 'Format alamat email tidak valid.' });
+    }
 
     const [domains] = await pool.query(
       `SELECT domain, role FROM allowed_email_domains
@@ -53,21 +79,159 @@ router.post('/register', async (req, res, next) => {
     );
     if (domains.length === 0) {
       return res.status(400).json({
-        error: 'Gunakan email resmi civitas Universitas Andalas.',
+        error:
+          'Gunakan email resmi Universitas Andalas (@student.unand.ac.id, @it.unand.ac.id, atau @unand.ac.id).',
       });
     }
-    const { role } = domains[0];
 
-    let campusId = campusIdInput || null;
-    if (role === 'student') {
-      const m = STUDENT_LOCAL_REGEX.exec(localPart);
-      if (!m) {
-        return res.status(400).json({
-          error:
-            'Email mahasiswa harus berformat NIM_namadepan@student.unand.ac.id.',
-        });
-      }
-      campusId = m[1];
+    const [exists] = await pool.query(
+      `SELECT id FROM users WHERE email = ? AND deleted_at IS NULL LIMIT 1`,
+      [email]
+    );
+    if (exists.length > 0) {
+      return res.status(409).json({
+        error: 'Email ini sudah terdaftar. Silakan langsung masuk.',
+      });
+    }
+
+    if (!isSmtpConfigured()) {
+      return res.status(503).json({
+        error:
+          'Layanan kirim email OTP (SMTP) belum diatur di backend/.env. Isi SMTP_HOST, SMTP_USER, dan SMTP_PASS terlebih dahulu.',
+      });
+    }
+
+    const now = Date.now();
+    const prev = pendingOtps.get(email);
+    if (prev && now - prev.lastSentAt < OTP_COOLDOWN_MS) {
+      const waitSec = Math.ceil((OTP_COOLDOWN_MS - (now - prev.lastSentAt)) / 1000);
+      return res.status(429).json({
+        error: `Tunggu ${waitSec} detik sebelum meminta kode OTP baru.`,
+      });
+    }
+
+    const otp = generateOtpCode();
+    await sendOtpEmail({
+      to: email,
+      fullName: 'Sivitas Universitas Andalas',
+      otp,
+    });
+
+    pendingOtps.set(email, {
+      otpHash: sha256(`${email}:${otp}`),
+      domain,
+      role: domains[0].role,
+      expiresAt: now + OTP_EXPIRY_MS,
+      lastSentAt: now,
+      attempts: 0,
+    });
+
+    return res.json({
+      ok: true,
+      message: `Kode OTP 6 digit telah dikirim ke ${email}.`,
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+router.post('/verify-registration-otp', async (req, res, next) => {
+  try {
+    const email = String(req.body.email || '')
+      .trim()
+      .toLowerCase();
+    const otp = String(req.body.otp || '').trim();
+
+    if (!email || !/^\d{6}$/.test(otp)) {
+      return res
+        .status(400)
+        .json({ error: 'Email dan kode OTP 6 digit wajib diisi.' });
+    }
+
+    const record = pendingOtps.get(email);
+    if (!record || Date.now() > record.expiresAt) {
+      pendingOtps.delete(email);
+      return res.status(400).json({
+        error: 'Kode OTP sudah kedaluwarsa. Silakan minta kode OTP baru.',
+      });
+    }
+
+    if (record.attempts >= OTP_MAX_ATTEMPTS) {
+      pendingOtps.delete(email);
+      return res.status(429).json({
+        error: 'Terlalu banyak percobaan OTP salah. Silakan kirim ulang kode baru.',
+      });
+    }
+
+    const expected = sha256(`${email}:${otp}`);
+    if (expected !== record.otpHash) {
+      record.attempts += 1;
+      const left = OTP_MAX_ATTEMPTS - record.attempts;
+      return res.status(400).json({
+        error:
+          left > 0
+            ? `Kode OTP salah. Sisa ${left} percobaan.`
+            : 'Kode OTP salah. Silakan kirim ulang kode baru.',
+      });
+    }
+
+    pendingOtps.delete(email);
+    const registrationToken = signRegistrationToken({
+      email,
+      domain: record.domain,
+      role: record.role,
+    });
+
+    return res.json({
+      ok: true,
+      email,
+      registrationToken,
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+router.post('/register', async (req, res, next) => {
+  try {
+    const email = String(req.body.email || '')
+      .trim()
+      .toLowerCase();
+    const registrationToken = String(req.body.registrationToken || '').trim();
+    const fullName = String(req.body.fullName || '')
+      .trim()
+      .replace(/\s+/g, ' ');
+    const password = String(req.body.password || '');
+    const campusId = String(req.body.campusId || '').replace(/\s+/g, '');
+    const policyVersion = String(req.body.policyVersion || '1.0');
+
+    if (!registrationToken) {
+      return res.status(403).json({
+        error: 'Verifikasi OTP email kampus wajib diselesaikan terlebih dahulu.',
+      });
+    }
+
+    let tokenPayload;
+    try {
+      tokenPayload = verifyRegistrationToken(registrationToken);
+    } catch (_) {
+      return res.status(403).json({
+        error:
+          'Sesi verifikasi OTP sudah kedaluwarsa atau tidak valid. Ulangi verifikasi email.',
+      });
+    }
+
+    if (tokenPayload.email !== email) {
+      return res.status(403).json({
+        error: 'Email tidak cocok dengan email yang sudah diverifikasi OTP.',
+      });
+    }
+
+    if (!/^\d{10}$/.test(campusId) && !/^\d{18}$/.test(campusId)) {
+      return res.status(400).json({
+        error:
+          'Nomor Identitas wajib diisi: NIM (10 digit) atau NIP (18 digit) sebagai rekam jejak pertanggungjawaban.',
+      });
     }
 
     if (fullName.length < 3 || fullName.length > 50) {
@@ -84,7 +248,7 @@ router.post('/register', async (req, res, next) => {
     }
 
     const [exists] = await pool.query(
-      `SELECT id FROM users WHERE email = ? OR (campus_id IS NOT NULL AND campus_id = ?)`,
+      `SELECT id FROM users WHERE email = ? OR campus_id = ?`,
       [email, campusId]
     );
     if (exists.length > 0) {
@@ -101,7 +265,15 @@ router.post('/register', async (req, res, next) => {
         (id, email, email_domain, role, campus_id, full_name, password_hash,
          email_verified_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP())`,
-      [userId, email, domain, role, campusId, fullName, passwordHash]
+      [
+        userId,
+        email,
+        tokenPayload.domain,
+        tokenPayload.role,
+        campusId,
+        fullName,
+        passwordHash,
+      ]
     );
 
     await pool.query(
@@ -113,13 +285,15 @@ router.post('/register', async (req, res, next) => {
     const [created] = await pool.query(`SELECT * FROM users WHERE id = ?`, [
       userId,
     ]);
-    return res.status(201).json({ user: sanitizeUser(created[0]) });
+
+    return res.status(201).json({
+      user: sanitizeUser(created[0]),
+    });
   } catch (err) {
     return next(err);
   }
 });
 
-// POST /api/auth/login
 router.post('/login', async (req, res, next) => {
   try {
     const identity = String(req.body.identity || '')
@@ -137,7 +311,6 @@ router.post('/login', async (req, res, next) => {
         .json({ error: 'Identitas dan kata sandi wajib diisi.' });
     }
 
-    // Cek lockout 5 kali gagal dalam 5 menit terakhir (`login_attempts`).
     const [attempts] = await pool.query(
       `SELECT COUNT(*) AS failed_count
          FROM login_attempts
@@ -186,12 +359,20 @@ router.post('/login', async (req, res, next) => {
         .json({ error: 'Identitas atau kata sandi salah.' });
     }
 
+    if (!user.email_verified_at) {
+      return res.status(403).json({
+        code: 'EMAIL_NOT_VERIFIED',
+        email: user.email,
+        error:
+          'Akun belum diverifikasi OTP. Silakan masukkan kode OTP yang dikirim ke email kampus Anda.',
+      });
+    }
+
     const sessionId = uuidv4();
     const refreshToken = crypto.randomBytes(32).toString('hex');
     const refreshHash = sha256(refreshToken);
     const refreshDays = Number(process.env.JWT_REFRESH_EXPIRES_DAYS || 30);
 
-    // Pastikan fcm_installation_id aktif tidak bentrok dengan sesi lama.
     if (fcmInstallationId) {
       await pool.query(
         `UPDATE user_sessions
@@ -236,7 +417,6 @@ router.post('/login', async (req, res, next) => {
   }
 });
 
-// POST /api/auth/fcm-token — simpan/perbarui Firebase Installation ID perangkat
 router.post('/fcm-token', requireAuth, async (req, res, next) => {
   try {
     const fcmInstallationId = String(req.body.fcmInstallationId || '').trim();
@@ -278,7 +458,6 @@ router.post('/fcm-token', requireAuth, async (req, res, next) => {
   }
 });
 
-// GET /api/auth/me
 router.get('/me', requireAuth, async (req, res, next) => {
   try {
     const [rows] = await pool.query(
@@ -294,7 +473,6 @@ router.get('/me', requireAuth, async (req, res, next) => {
   }
 });
 
-// PATCH /api/auth/profile
 router.patch('/profile', requireAuth, async (req, res, next) => {
   try {
     const updates = [];
@@ -331,7 +509,117 @@ router.patch('/profile', requireAuth, async (req, res, next) => {
   }
 });
 
-// POST /api/auth/logout
+router.post('/forgot-password', async (req, res, next) => {
+  try {
+    const email = String(req.body.email || '')
+      .trim()
+      .toLowerCase();
+    if (!email.includes('@')) {
+      return res.status(400).json({ error: 'Format email kampus tidak valid.' });
+    }
+    if (!isSmtpConfigured()) {
+      return res.status(503).json({
+        error: 'Layanan kirim email (SMTP) belum diatur di backend/.env.',
+      });
+    }
+
+    const [users] = await pool.query(
+      `SELECT id, email, full_name FROM users WHERE email = ? AND deleted_at IS NULL LIMIT 1`,
+      [email]
+    );
+    if (users.length > 0) {
+      const user = users[0];
+      const otp = generateOtpCode();
+      const tokenHash = sha256(`reset:${user.id}:${otp}`);
+
+      await pool.query(
+        `UPDATE auth_tokens SET used_at = UTC_TIMESTAMP()
+          WHERE user_id = ? AND purpose = 'reset_password' AND used_at IS NULL`,
+        [user.id]
+      );
+      await pool.query(
+        `INSERT INTO auth_tokens (id, user_id, purpose, token_hash, expires_at)
+         VALUES (?, ?, 'reset_password', ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 15 MINUTE))`,
+        [uuidv4(), user.id, tokenHash]
+      );
+      await sendPasswordResetOtpEmail({
+        to: user.email,
+        fullName: user.full_name,
+        otp,
+      });
+    }
+
+    return res.json({
+      ok: true,
+      message: 'Jika email terdaftar, kode OTP atur ulang kata sandi telah dikirim.',
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+router.post('/reset-password', async (req, res, next) => {
+  try {
+    const email = String(req.body.email || '')
+      .trim()
+      .toLowerCase();
+    const otp = String(req.body.otp || '').trim();
+    const newPassword = String(req.body.newPassword || '');
+
+    if (!email || !/^\d{6}$/.test(otp)) {
+      return res
+        .status(400)
+        .json({ error: 'Email dan kode OTP 6 digit wajib diisi.' });
+    }
+    if (
+      newPassword.length < 8 ||
+      !/[A-Za-z]/.test(newPassword) ||
+      !/\d/.test(newPassword)
+    ) {
+      return res.status(400).json({
+        error: 'Kata sandi baru minimal 8 karakter dengan huruf dan angka.',
+      });
+    }
+
+    const [users] = await pool.query(
+      `SELECT id FROM users WHERE email = ? AND deleted_at IS NULL LIMIT 1`,
+      [email]
+    );
+    if (users.length === 0) {
+      return res.status(400).json({ error: 'Kode OTP salah atau kedaluwarsa.' });
+    }
+    const userId = users[0].id;
+    const expectedHash = sha256(`reset:${userId}:${otp}`);
+
+    const [tokens] = await pool.query(
+      `SELECT id FROM auth_tokens
+        WHERE user_id = ? AND purpose = 'reset_password'
+          AND token_hash = ? AND used_at IS NULL
+          AND expires_at > UTC_TIMESTAMP()
+        ORDER BY created_at DESC LIMIT 1`,
+      [userId, expectedHash]
+    );
+    if (tokens.length === 0) {
+      return res.status(400).json({
+        error: 'Kode OTP salah atau sudah kedaluwarsa.',
+      });
+    }
+
+    const passwordHash = await bcrypt.hash(newPassword, 10);
+    await pool.query(
+      `UPDATE auth_tokens SET used_at = UTC_TIMESTAMP() WHERE id = ?`,
+      [tokens[0].id]
+    );
+    await pool.query(
+      `UPDATE users SET password_hash = ?, password_changed_at = UTC_TIMESTAMP() WHERE id = ?`,
+      [passwordHash, userId]
+    );
+    return res.json({ ok: true, message: 'Kata sandi berhasil diperbarui.' });
+  } catch (err) {
+    return next(err);
+  }
+});
+
 router.post('/logout', requireAuth, async (req, res, next) => {
   try {
     const refreshToken = req.body.refreshToken

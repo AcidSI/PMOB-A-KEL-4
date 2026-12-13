@@ -9,8 +9,6 @@ import 'package:find_it/modules/reporting/domain/report_rules.dart';
 import 'package:find_it/modules/reporting/models/report_category.dart';
 import 'package:find_it/modules/reporting/models/report_photo_entry.dart';
 
-/// Unit test aturan Modul 1 (Reporting). Semua yang diuji di sini adalah
-/// fungsi murni, jadi berjalan tanpa emulator: `flutter test`.
 void main() {
   final now = DateTime(2026, 12, 10, 14, 0);
   const owner = 'user:a@student.unand.ac.id';
@@ -122,7 +120,7 @@ void main() {
           now: now,
           photoLat: -0.9150,
           photoLng: 100.4600,
-          reportLat: -0.9210, // ±670 m ke selatan
+          reportLat: -0.9210,
           reportLng: 100.4600,
         ),
         isNotNull,
@@ -305,22 +303,18 @@ void main() {
   });
 
   group('Waktu EXIF (C4)', () {
-    /// JPEG minimal berisi segmen APP1 EXIF (big-endian) dengan satu tag
-    /// DateTimeOriginal di Exif IFD.
     Uint8List jpegWithExif(String dateTime) {
       final tiff = BytesBuilder()
-        ..add([0x4D, 0x4D, 0x00, 0x2A, 0, 0, 0, 8]) // "MM", 42, IFD0 @ 8
-        // IFD0: 1 entri, ExifIFDPointer (0x8769) LONG → 26
+        ..add([0x4D, 0x4D, 0x00, 0x2A, 0, 0, 0, 8])
         ..add([0, 1, 0x87, 0x69, 0, 4, 0, 0, 0, 1, 0, 0, 0, 26, 0, 0, 0, 0])
-        // Exif IFD: 1 entri, DateTimeOriginal (0x9003) ASCII[20] @ 44
         ..add([0, 1, 0x90, 0x03, 0, 2, 0, 0, 0, 20, 0, 0, 0, 44, 0, 0, 0, 0])
         ..add([...dateTime.codeUnits, 0]);
       final app1 = [...'Exif'.codeUnits, 0, 0, ...tiff.toBytes()];
       final length = app1.length + 2;
       return Uint8List.fromList([
-        0xFF, 0xD8, // SOI
+        0xFF, 0xD8,
         0xFF, 0xE1, length >> 8, length & 0xFF, ...app1,
-        0xFF, 0xD9, // EOI
+        0xFF, 0xD9,
       ]);
     }
 

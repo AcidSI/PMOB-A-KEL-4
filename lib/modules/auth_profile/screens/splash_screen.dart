@@ -9,9 +9,6 @@ import 'package:find_it/main.dart';
 import 'package:find_it/modules/auth_profile/services/onboarding_service.dart';
 import 'package:find_it/core/widgets/brand/findit_brand.dart';
 
-/// Layar pembuka: logo muncul dengan animasi, bilah muat berjalan, lalu
-/// otomatis menuju Beranda (sudah masuk), Masuk (sudah onboarding), atau
-/// Onboarding (pertama kali).
 class SplashScreen extends StatefulWidget {
   const SplashScreen({super.key, this.duration = const Duration(seconds: 2)});
 
@@ -90,7 +87,6 @@ class _SplashScreenState extends State<SplashScreen>
         backgroundColor: Colors.white,
         body: Stack(
           children: [
-            // ---- Hiasan latar
             const Positioned(
               right: -90,
               top: -90,
@@ -119,7 +115,6 @@ class _SplashScreenState extends State<SplashScreen>
               child: BrandLeaf(width: 46),
             ),
 
-            // ---- Logo & tagline
             Center(
               child: FadeTransition(
                 opacity: _logoFade,
@@ -148,7 +143,6 @@ class _SplashScreenState extends State<SplashScreen>
               ),
             ),
 
-            // ---- Bilah muat & nama kampus
             Positioned(
               left: 0,
               right: 0,

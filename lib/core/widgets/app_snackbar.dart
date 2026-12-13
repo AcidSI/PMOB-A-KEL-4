@@ -1,14 +1,7 @@
 import 'package:flutter/material.dart';
 
-/// Jenis pesan singkat (snackbar).
 enum AppSnackType { success, error, warning, info }
 
-/// Pesan singkat bergaya Find!t: kartu putih berujung bulat dengan ikon
-/// berwarna sesuai jenis (berhasil, galat, peringatan, info), tombol tutup,
-/// dan aksi opsional. Di layar lebar (web/tablet) lebarnya dibatasi.
-///
-/// Pakai [AppSnack.show], atau pintasan [AppSnack.success] / [AppSnack.error]
-/// / [AppSnack.warning] / [AppSnack.info].
 class AppSnack {
   AppSnack._();
 
@@ -44,8 +37,6 @@ class AppSnack {
     ),
   };
 
-  /// Menebak jenis pesan dari isinya bila pemanggil tidak menyebutkan.
-  /// Sengaja konservatif: yang tidak dikenali menjadi [AppSnackType.info].
   static AppSnackType guess(String message) {
     final text = message.toLowerCase();
     const errorWords = [
@@ -62,7 +53,6 @@ class AppSnack {
       'belum terverifikasi', 'segera', 'kedaluwarsa', 'perlu diperhatikan',
       'belum diblur', 'lebih dari',
     ];
-    // Urutan penting: "belum terverifikasi" adalah peringatan, bukan berhasil.
     if (warningWords.any(text.contains)) return AppSnackType.warning;
     if (errorWords.any(text.contains)) return AppSnackType.error;
     if (successWords.any(text.contains)) return AppSnackType.success;
@@ -90,7 +80,6 @@ class AppSnack {
     );
   }
 
-  /// SnackBar siap pakai (untuk pemanggil yang memegang messenger sendiri).
   static SnackBar build(
     BuildContext context,
     String message, {
@@ -173,8 +162,6 @@ class AppSnack {
   static void info(BuildContext context, String message) =>
       show(context, message, type: AppSnackType.info);
 
-  /// Tema bawaan untuk SnackBar yang belum memakai [AppSnack] (mis. modul
-  /// lain), agar tampilannya tetap seragam: putih, berujung bulat, mengambang.
   static SnackBarThemeData get theme => SnackBarThemeData(
     behavior: SnackBarBehavior.floating,
     backgroundColor: Colors.white,

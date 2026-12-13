@@ -28,30 +28,19 @@ import 'package:find_it/modules/reporting/widgets/report_theme.dart';
 import 'package:find_it/modules/reporting/widgets/report_photo_section.dart';
 import 'package:find_it/modules/reporting/widgets/report_published_sheet.dart';
 
-/// Argumen rute `AppRoutes.addReport`. Rute juga masih menerima `bool`
-/// (isFound) agar pemanggil lama tetap berjalan.
 class ReportFormArgs {
   final bool isFound;
 
-  /// Laporan pasangan yang sedang dilihat pengguna di halaman Detail.
-  /// Nama, kategori, warna, dan merek disalin agar tidak diketik ulang dan
-  /// skor pencocokan otomatis lebih tinggi.
   final Item? prefillFrom;
 
   const ReportFormArgs({required this.isFound, this.prefillFrom});
 }
 
-/// Form buat/ubah laporan (FR-R01, FR-R02, FR-R04).
-///
-/// Form menyimpan sendiri ke repository lalu `pop` dengan `Item` yang
-/// tersimpan; pemanggil cukup memuat ulang daftar dan menampilkan snackbar.
-/// Jika [editItem] diisi, layar berjalan dalam mode edit.
 class AddReportScreen extends StatefulWidget {
   final bool isFound;
   final Item? editItem;
   final ItemRepository? repository;
 
-  /// Lihat [ReportFormArgs.prefillFrom].
   final Item? prefillFrom;
 
   const AddReportScreen({
@@ -81,7 +70,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
   late final ItemRepository _repository;
   final List<ReportPhotoEntry> _photos = [];
 
-  /// Untuk menggulir otomatis ke kotak error saat validasi gagal.
   final _errorBoxKey = GlobalKey();
 
   String? _category;
@@ -100,10 +88,8 @@ class _AddReportScreenState extends State<AddReportScreen> {
   bool _allowPop = false;
   bool _canRetry = false;
 
-  /// Penemu menyatakan barang tidak punya ciri yang bisa dirahasiakan.
   bool _noSecretDetail = false;
 
-  /// Memperbarui sisa waktu foto kamera (FR-R11) selama form terbuka.
   Timer? _photoTicker;
   String? _errorMessage;
   ReportDraft? _pendingDraft;
@@ -112,16 +98,11 @@ class _AddReportScreenState extends State<AddReportScreen> {
 
   bool get _isEdit => widget.editItem != null;
 
-  /// Mode ringkas "Saya menemukan barang ini": laporan Ditemukan yang
-  /// dibuat dari detail laporan Hilang. Data barang sudah terisi, jadi
-  /// penemu cukup memotret, mengisi kapan & di mana, dan keberadaan barang.
   bool get _isQuickFound =>
       widget.isFound && widget.prefillFrom != null && !_isEdit;
 
-  /// Mode ringkas: true bila penemu membuka kembali field detail barang.
   bool _quickShowDetails = false;
 
-  /// FR-R09: field inti dikunci saat ada klaim yang sedang diverifikasi.
   bool get _coreLocked =>
       _isEdit && !ReportRules.canEditCoreFields(widget.editItem!);
 
@@ -133,8 +114,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
 
   static DateTime _trimSeconds(DateTime value) =>
       DateTime(value.year, value.month, value.day, value.hour, value.minute);
-
-  // ------------------------------------------------------------ Lifecycle
 
   @override
   void initState() {
@@ -157,7 +136,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
     for (final controller in _controllers) {
       controller.addListener(_markDirty);
     }
-    // Saran kategori & lokasi diperbarui saat pengguna mengetik.
     _suggestedCategory = ReportCategories.suggestFor(_nameController.text);
     _nameController.addListener(_onNameChanged);
     _nameController.addListener(_onColorSourceChanged);
@@ -187,10 +165,8 @@ class _AddReportScreenState extends State<AddReportScreen> {
 
   void _markDirty() => _isDirty = true;
 
-  /// Kategori yang disarankan dari nama barang (B1).
   ReportCategory? _suggestedCategory;
 
-  /// Kelompok warna yang disarankan dari nama/deskripsi barang.
   ItemColorOption? _suggestedColor;
 
   void _onColorSourceChanged() {
@@ -202,8 +178,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
     }
   }
 
-  /// Warna lama berupa teks bebas → kelompok baku bila dikenali; bila tidak,
-  /// teks lama dipertahankan apa adanya.
   static String _normalizeColor(String? value) =>
       ItemColorOptions.fromLegacy(value)?.name ?? (value ?? '').trim();
 
@@ -223,9 +197,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
 
   void _onLocationChanged() => setState(() {});
 
-  /// Saran landmark (B2): tanpa ketikan → 8 landmark pertama; dengan
-  /// ketikan → cari di semua landmark. Kosong bila teks sudah persis sama
-  /// dengan salah satu landmark.
   List<String> _landmarkSuggestions() {
     final names = CampusLocations.landmarkNames;
     final query = _locationController.text.trim().toLowerCase();
@@ -269,12 +240,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
     _noSecretDetail = item.isFound && item.verificationDetails.isEmpty;
     final wasSensitive = ReportCategories.isSensitiveName(item.category);
     for (final bytes in item.photos) {
-      // Foto lama sudah lolos validasi saat diterbitkan; tidak dicek ulang.
-      // - Tanda "tidak diambil langsung" ikut dibawa, agar tidak hilang
-      //   hanya karena laporan diedit.
-      // - Foto dianggap sudah ditangani privasinya hanya bila kategorinya
-      //   memang sensitif sejak awal; bila kategori diganti ke kategori
-      //   sensitif, pengguna tetap diingatkan untuk menyamarkan.
       _photos.add(
         ReportPhotoEntry(
           bytes,
@@ -286,20 +251,14 @@ class _AddReportScreenState extends State<AddReportScreen> {
     }
   }
 
-  /// Mengisi form dari laporan pasangan yang sedang dilihat di Detail
-  /// (Hilang ↔ Ditemukan). Lokasi, waktu, deskripsi, dan ciri rahasia
-  /// sengaja tidak disalin: pelapor mengisi keadaannya sendiri.
   void _fillFromCounterpart(Item source) {
     _nameController.text = source.nameItem;
-    // Deskripsi publik ikut disalin agar penemu tidak mengetik ulang dan
-    // pencocokan dengan laporan pasangan lebih akurat. Tetap bisa diubah.
     _descriptionController.text = source.description;
     _colorController.text = _normalizeColor(source.color);
     _brandController.text = source.brand ?? '';
     _category = ReportCategories.byName(source.category) != null
         ? source.category
         : ReportCategories.fromLegacy(source.category);
-    // Kategori kedua tidak lagi diisi lewat form, jadi tidak disalin.
   }
 
   void _applyDraft(ReportDraft draft) {
@@ -384,8 +343,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
   void _showSnack(String message, {AppSnackType? type}) =>
       AppSnack.show(context, message, type: type);
 
-  // --------------------------------------------------------- Keluar form
-
   Future<void> _handlePop() async {
     if (_isSubmitting) return;
     if (!_isDirty) {
@@ -437,8 +394,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
     Navigator.pop<Item>(context, result);
   }
 
-  // ------------------------------------------------------------- Waktu
-
   Future<DateTime?> _pickDateTime(DateTime initial) async {
     final now = DateTime.now();
     final safeInitial = initial.isAfter(now) ? now : initial;
@@ -446,7 +401,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
     final date = await showDatePicker(
       context: context,
       initialDate: safeInitial,
-      // Jangan sampai firstDate > initialDate (laporan lama saat diedit).
       firstDate: safeInitial.isBefore(oneYearAgo) ? safeInitial : oneYearAgo,
       lastDate: now,
     );
@@ -463,9 +417,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
       time.hour,
       time.minute,
     );
-    // Pemilih jam tidak bisa dibatasi, jadi waktu yang belum terjadi
-    // (mis. hari ini jam 15.00 padahal baru jam 14.00) langsung ditolak di
-    // sini, bukan baru saat laporan dikirim.
     if (picked.isAfter(DateTime.now())) {
       _showSnack(
         'Waktu ${Item.formatDateTime(picked)} belum terjadi. Pilih waktu '
@@ -505,8 +456,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
     });
   }
 
-  // ------------------------------------------------------------ Lokasi
-
   Future<void> _useCurrentLocation() async {
     if (_isLocating || _isSubmitting) return;
     setState(() {
@@ -518,7 +467,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
     setState(() => _isLocating = false);
     final position = result.position;
     if (!result.isSuccess || position == null) {
-      // NFR-03/NFR-06: izin ditolak / GPS mati tidak menghalangi isian manual.
       _showSnack('${result.message} Isi nama gedung/area secara manual.');
       return;
     }
@@ -579,8 +527,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
       _isDirty = true;
     });
   }
-
-  // -------------------------------------------------------------- Foto
 
   Future<void> _addPhoto({bool fromGallery = false}) async {
     if (_isPickingPhoto ||
@@ -648,9 +594,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
     if (_isSensitiveCategory) await _warnSensitive(added);
   }
 
-  /// B3: laporan Ditemukan dengan lokasi masih kosong diisi dari GPS foto
-  /// kamera (landmark terdekat), sehingga lokasi laporan dan lokasi foto
-  /// tidak berselisih jauh (FR-R11).
   void _fillLocationFromPhoto(ReportPhotoEntry photo) {
     final lat = photo.latitude;
     final lng = photo.longitude;
@@ -671,7 +614,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
     _showSnack('Lokasi diisi dari GPS foto: $landmark. Ubah bila perlu.');
   }
 
-  /// FR-R07: peringatan wajib untuk kategori sensitif setelah foto ditambah.
   Future<void> _warnSensitive(ReportPhotoEntry photo) async {
     final shouldBlur = await showDialog<bool>(
       context: context,
@@ -713,7 +655,7 @@ class _AddReportScreenState extends State<AddReportScreen> {
     );
     if (!mounted || result == null) return;
     setState(() {
-      entry.bytes = result; // hanya hasil blur yang disimpan
+      entry.bytes = result;
       entry.blurred = true;
       _isDirty = true;
     });
@@ -726,9 +668,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
     });
   }
 
-  // ------------------------------------------------------------ Submit
-
-  /// Pesan yang menyebut field mana saja yang belum benar.
   String _invalidFieldsMessage() {
     final invalid = <String>[
       if (_validateName(_nameController.text) != null) 'nama barang',
@@ -754,8 +693,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
   String? _validateDescription(String? value) =>
       ReportRules.validateDescription(value);
 
-  /// Ciri rahasia wajib untuk laporan Ditemukan, kecuali penemu memilih
-  /// "Tidak ada ciri". Tidak divalidasi saat dikunci verifikasi klaim.
   String? _validateSecret(String? value) => _coreLocked
       ? null
       : ReportRules.validateSecretDetail(
@@ -763,8 +700,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
           required: widget.isFound && !_noSecretDetail,
         );
 
-  /// Tampilkan error di kotak bawah form, gulir ke sana, dan munculkan
-  /// snackbar agar pengguna langsung tahu kenapa laporan belum terkirim.
   void _showValidationError(String message) {
     setState(() => _errorMessage = message);
     _showSnack(message);
@@ -780,7 +715,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
     });
   }
 
-  /// Mengembalikan pesan error validasi di luar `Form`, atau null.
   String? _validateExtra(DateTime now) {
     final timeError = ReportRules.validateEventTime(
       _eventStart,
@@ -790,8 +724,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
     if (timeError != null) return timeError;
     if (_category == null) return 'Pilih kategori barang.';
     if (_isQuickFound && !_quickShowDetails) {
-      // Field nama & deskripsi tersembunyi di mode ringkas: bila isian
-      // salinan tidak lolos aturan, buka kembali agar bisa diperbaiki.
       final hiddenError =
           _validateName(_nameController.text) ??
           _validateDescription(_descriptionController.text);
@@ -816,7 +748,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
     return null;
   }
 
-  /// FR-R11: validasi foto kamera baru. Foto yang gagal dikeluarkan.
   bool _validateCameraPhotos(DateTime now) {
     if (!widget.isFound) return true;
     final reportLat = _latitude;
@@ -889,7 +820,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
     }
     if (!_validateCameraPhotos(now)) return;
 
-    // Deretan angka panjang (NIM, nomor kartu, nomor seri) di teks publik.
     if (ReportRules.hasLongNumber(_nameController.text) ||
         ReportRules.hasLongNumber(_descriptionController.text)) {
       final hint = widget.isFound
@@ -906,7 +836,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
       if (!mounted || !proceed) return;
     }
 
-    // FR-R07: konfirmasi bila kategori sensitif tetapi foto belum diblur.
     if (_isSensitiveCategory && _photos.any((p) => !p.blurred)) {
       final proceed = await _confirm(
         title: 'Foto belum disamarkan',
@@ -957,7 +886,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
       final Item stored = _isEdit
           ? await _repository.saveEdit(draft)
           : await _repository.submit(draft);
-      // Modul 3: laporan baru/berubah langsung ikut dicocokkan ulang.
       AppData.matchingService.refreshMatches();
       if (!_isEdit) AppData.reportDrafts.clear(isFound: widget.isFound);
       if (!mounted) return;
@@ -977,7 +905,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
         );
       }
     } on ReportSubmitException catch (error) {
-      // NFR-06: isian tidak hilang; disimpan sebagai draf + bisa coba lagi.
       if (!_isEdit) {
         AppData.reportDrafts.save(_currentDraft());
         AppData.reportNotifications.notifySubmitFailed(
@@ -1003,7 +930,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
     }
   }
 
-  /// B4: lembar ringkasan setelah laporan terbit. True = buka Matching.
   Future<bool> _showPublishedSheet(Item stored) {
     final matchCount = AppData.matchingService.visibleMatches
         .where(
@@ -1025,7 +951,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
     final subtitle =
         '${widget.isFound ? 'Ditemukan' : 'Hilang'} di sekitar $location';
 
-    // Metadata foto kamera pertama (untuk validasi ulang di server).
     ReportPhotoEntry? camera;
     for (final photo in _photos) {
       if (photo.isFromCamera) {
@@ -1034,14 +959,11 @@ class _AddReportScreenState extends State<AddReportScreen> {
       }
     }
 
-    // Prioritas titik: pin pilihan > posisi foto kamera > titik landmark
-    // (perkiraan, agar tetap tampil di peta Modul 2).
     var latitude = _latitude ?? camera?.latitude;
     var longitude = _longitude ?? camera?.longitude;
     var approximate = _isLocationApproximate;
     final existingItem = widget.editItem;
     if (_coreLocked && existingItem != null) {
-      // Lokasi dikunci selama verifikasi klaim: pakai nilai tersimpan.
       latitude = existingItem.latitude;
       longitude = existingItem.longitude;
       approximate = existingItem.isLocationApproximate;
@@ -1053,8 +975,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
     }
     final photos = _photos.map((p) => p.bytes).toList();
     final existingDetails = widget.editItem?.verificationDetails ?? const [];
-    // Ciri rahasia hanya diisi penemu (laporan Ditemukan). Pemilik barang
-    // menyebutkan cirinya saat mengajukan klaim, jadi tidak diminta dua kali.
     final secret = _noSecretDetail
         ? null
         : _optionalValue(_secretDetailController.text);
@@ -1142,13 +1062,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
     return trimmed.isEmpty ? null : trimmed;
   }
 
-  // =============================================================== Build
-  //
-  // Susunan mengikuti kanvas desain:
-  //  - Hilang   : 1 Barang · 2 Kapan & di mana · 3 Foto
-  //  - Ditemukan: Foto (kartu gelap) · Detail barang · Keberadaan barang ·
-  //               Ciri rahasia untuk verifikasi
-
   @override
   Widget build(BuildContext context) {
     final locked = _coreLocked;
@@ -1213,9 +1126,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
                 autovalidateMode: _hasAttemptedSubmit
                     ? AutovalidateMode.onUserInteraction
                     : AutovalidateMode.disabled,
-                // SingleChildScrollView (bukan ListView) agar SEMUA field
-                // selalu dibangun dan ikut divalidasi, termasuk yang sedang
-                // tergulir di luar layar.
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
                   child: Column(
@@ -1282,8 +1192,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
     );
   }
 
-  // ------------------------------------------------------- Kartu: Hilang
-
   Widget _buildItemCard(bool locked) {
     return ReportSectionCard(
       step: 1,
@@ -1309,8 +1217,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
       ],
     );
   }
-
-  // ------------------------------------------- Kartu: mode ringkas temuan
 
   Widget _buildQuickSummaryCard() {
     final category = _category2 == null
@@ -1357,8 +1263,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
       children: [_timeTiles(), _locationField(locked)],
     );
   }
-
-  // ---------------------------------------------------- Kartu: Ditemukan
 
   Widget _buildFoundDetailsCard(bool locked) {
     return ReportSectionCard(
@@ -1430,8 +1334,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
     });
   }
 
-  // ------------------------------------------------------- Kartu: umum
-
   Widget _buildPhotoCard() {
     final photoStatus = _cameraPhotoStatus();
     return ReportSectionCard(
@@ -1464,7 +1366,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
     );
   }
 
-  /// Status foto kamera (FR-R11) untuk ditampilkan di bawah foto.
   CameraPhotoStatus? _cameraPhotoStatus() {
     if (!widget.isFound) return null;
     return CameraPhotoStatus.describe(
@@ -1475,8 +1376,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
     );
   }
 
-  /// Khusus laporan Ditemukan: ciri yang hanya diketahui pemilik asli,
-  /// dipakai penemu untuk menilai jawaban pengklaim.
   Widget _buildSecretCard(bool locked) {
     return ReportSectionCard(
       dark: true,
@@ -1508,7 +1407,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
           ),
         ),
         Theme(
-          // Warna kotak centang di atas kartu gelap.
           data: Theme.of(context).copyWith(
             unselectedWidgetColor: ReportColors.onDeepMuted,
           ),
@@ -1553,8 +1451,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
     );
   }
 
-  // -------------------------------------------------------------- Field
-
   Widget _nameField() {
     return ReportField(
       label: 'Nama barang',
@@ -1587,8 +1483,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            // Semua kategori terlihat sekaligus (bukan baris geser), dan
-            // contoh isi kategori terpilih ditampilkan di bawahnya.
             Wrap(
               key: const Key('report-category-list'),
               spacing: 8,
@@ -1657,9 +1551,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
                     'nomor kartu, dan samarkan KTM/ATM di foto.',
               ),
             ],
-            // Kategori kedua tidak lagi diisi lewat form. Laporan lama yang
-            // sudah punya kategori kedua tetap menampilkannya dan bisa
-            // menghapusnya.
             if (_category2 case final second?) ...[
               const SizedBox(height: 8),
               Align(
@@ -1715,7 +1606,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
     );
   }
 
-  /// Warna dominan (pilihan kelompok baku) + merek (teks singkat).
   Widget _colorBrandRow() {
     final current = _colorController.text.trim();
     final legacy = current.isNotEmpty && ItemColorOptions.byName(current) == null
@@ -2040,8 +1930,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
     );
   }
 
-  // ------------------------------------------------------ Banner & error
-
   Widget _buildDraftBanner(ReportDraft draft) {
     return ReportBanner(
       key: const Key('report-draft-banner'),
@@ -2096,7 +1984,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
   }
 }
 
-/// Chip kelompok warna dengan lingkaran contoh warna.
 class _ColorChip extends StatelessWidget {
   const _ColorChip({
     super.key,

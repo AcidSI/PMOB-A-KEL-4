@@ -12,20 +12,8 @@ import 'package:find_it/modules/matching_claim/models/claim.dart';
 import 'package:find_it/modules/matching_claim/models/match.dart';
 import 'package:find_it/modules/reporting/data/report_draft_store.dart';
 
-/// Data akun lokal hasil pembacaan SQLite.
 typedef PersistedAccountRecord = ({UserAccount account, String password});
 
-/// Database lokal SQLite (`sqflite`) untuk Find!t.
-///
-/// Menyimpan:
-/// 1. Draf laporan (`report_drafts` + `report_draft_photos`) — NFR-06
-/// 2. Cache & perubahan laporan (`local_reports` + `local_report_photos`)
-/// 3. Akun lokal/cache profil (`local_users`)
-/// 4. Klaim, komentar klaim, dan status kecocokan (`local_claims`,
-///    `local_claim_comments`, `local_match_states`)
-///
-/// Dirancang selaras dengan skema MySQL 8 (26 tabel) sehingga saat REST API
-/// diaktifkan, tabel ini langsung berfungsi sebagai *offline cache*.
 class LocalDatabase {
   LocalDatabase._();
 
@@ -142,8 +130,6 @@ class LocalDatabase {
       )
     ''');
   }
-
-  // ----------------------------------------------------------- Report Drafts
 
   Future<Map<bool, ReportDraft>> loadDrafts() async {
     final db = _db;
@@ -265,8 +251,6 @@ class LocalDatabase {
     });
   }
 
-  // ------------------------------------------------------------- Local Users
-
   Future<List<PersistedAccountRecord>> loadUsers() async {
     final db = _db;
     if (db == null) return const [];
@@ -310,8 +294,6 @@ class LocalDatabase {
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
   }
-
-  // ----------------------------------------------------------- Local Reports
 
   Future<List<Item>> loadReports() async {
     final db = _db;
@@ -478,8 +460,6 @@ class LocalDatabase {
     );
   }
 
-  // ------------------------------------------------ Claims & Match Statuses
-
   Future<List<Claim>> loadClaims() async {
     final db = _db;
     if (db == null) return const [];
@@ -606,8 +586,6 @@ class LocalDatabase {
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
   }
-
-  // ------------------------------------------------------- User Abuse Reports
 
   Future<List<UserAbuseReport>> loadAbuseReports() async {
     final db = _db;

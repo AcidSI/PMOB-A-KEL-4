@@ -1,43 +1,33 @@
-/// Jenis akun, diturunkan dari domain email kampus.
 enum AccountRole {
-  /// Email `@student.unand.ac.id`, identitas NIM.
   student,
 
-  /// Email `@fti.unand.ac.id` atau `@it.unand.ac.id` (lihat
-  /// [AuthRules.staffDomains]),
-  /// identitas NIP.
   staff,
 }
 
 extension AccountRoleLabel on AccountRole {
-  String get label => switch (this) {
-    AccountRole.student => 'Mahasiswa',
-    AccountRole.staff => 'Dosen / Tendik',
-  };
+  String get label => 'Pengguna Unand';
 
-  /// Nama nomor identitas kampus untuk peran ini.
-  String get idLabel => switch (this) {
-    AccountRole.student => 'NIM',
-    AccountRole.staff => 'NIP',
-  };
+  String get idLabel => 'NIM / NIP';
 }
 
-/// Kekuatan kata sandi untuk indikator di form.
 enum PasswordStrength { empty, weak, fair, strong }
 
-/// Aturan Modul Auth & Profil sebagai fungsi murni (tanpa Flutter), agar
-/// mudah diuji dan padanannya dijalankan juga di server. Validasi di
-/// aplikasi hanya untuk kenyamanan pengguna, bukan satu-satunya pengaman.
 class AuthRules {
   AuthRules._();
 
-  // ------------------------------------------------------------ Parameter
   static const String studentDomain = 'student.unand.ac.id';
-  /// Domain email dosen/tendik yang diterima. Tambahkan di sini bila
-  /// fakultas/unit lain ikut memakai Find!t.
-  static const Set<String> staffDomains = {'fti.unand.ac.id', 'it.unand.ac.id'};
 
-  /// "@fti.unand.ac.id / @it.unand.ac.id" untuk pesan kesalahan.
+  static const Set<String> allowedDomains = {
+    'student.unand.ac.id',
+    'it.unand.ac.id',
+    'unand.ac.id',
+  };
+
+  static const Set<String> staffDomains = {'it.unand.ac.id', 'unand.ac.id'};
+
+  static String get allowedDomainsLabel =>
+      '@student.unand.ac.id, @it.unand.ac.id, atau @unand.ac.id';
+
   static String get staffDomainsLabel =>
       staffDomains.map((d) => '@$d').join(' / ');
 
@@ -53,14 +43,11 @@ class AuthRules {
   static const int minPasswordLength = 8;
   static const int maxPasswordLength = 64;
 
-  /// Gagal masuk berturut-turut sebelum identitas dikunci sementara.
   static const int maxFailedAttempts = 5;
   static const Duration lockoutDuration = Duration(minutes: 5);
 
-  /// Jeda minimum antar-pengiriman ulang email verifikasi / reset.
   static const Duration emailResendCooldown = Duration(seconds: 60);
 
-  /// Kata sandi yang terlalu umum (dibandingkan tanpa huruf besar/kecil).
   static const Set<String> _commonPasswords = {
     '12345678',
     '123456789',
@@ -81,36 +68,26 @@ class AuthRules {
     'rahasia123',
   };
 
-  // ---------------------------------------------------------- Normalisasi
-
   static String normalizeEmail(String value) => value.trim().toLowerCase();
 
-  /// Merapikan spasi: buang di ujung, spasi ganda jadi satu.
   static String normalizeName(String value) =>
       value.trim().replaceAll(RegExp(r'\s+'), ' ');
 
-  /// Identitas masuk: email jadi huruf kecil, NIM/NIP tanpa spasi.
   static String normalizeIdentity(String value) {
     final text = value.trim().toLowerCase();
     return text.contains('@') ? text : text.replaceAll(RegExp(r'\s+'), '');
   }
 
-  // ------------------------------------------------------------- Email
-
   static final RegExp _localPart = RegExp(
     r'^[a-z0-9](?:[a-z0-9._+-]*[a-z0-9])?$',
   );
 
-  /// Bagian lokal email mahasiswa: `NIM_namadepan`, mis. `2411522019_budi`.
   static final RegExp _studentLocal = RegExp(
     '^(\\d{$nimLength})_([a-z]+)\$',
   );
 
-  /// Contoh format email mahasiswa untuk pesan & placeholder.
   static const String studentEmailExample = '2411522019_budi@$studentDomain';
 
-  /// Memecah email mahasiswa `NIM_namadepan@student.unand.ac.id`.
-  /// Null bila bukan email mahasiswa atau formatnya tidak sesuai.
   static ({String nim, String firstName})? parseStudentEmail(String value) {
     final email = normalizeEmail(value);
     final at = email.indexOf('@');
@@ -120,7 +97,6 @@ class AuthRules {
     return (nim: match.group(1)!, firstName: match.group(2)!);
   }
 
-  /// `budi` → `Budi`.
   static String capitalize(String word) => word.isEmpty
       ? word
       : word[0].toUpperCase() + word.substring(1).toLowerCase();
@@ -129,11 +105,6 @@ class AuthRules {
     'dr', 'drs', 'dra', 'prof', 'ir', 'h', 'hj', 'ns', 'apt', 'drg', 'dr(k)',
   };
 
-  /// Nama depan untuk sapaan di Beranda.
-  ///
-  /// Mahasiswa: diambil dari email (`2411522019_budi@...` → "Budi").
-  /// Lainnya: kata pertama nama lengkap, melewati gelar depan
-  /// ("Dr. Ir. Siti Aminah, M.T." → "Siti").
   static String firstNameOf({required String email, String fullName = ''}) {
     final student = parseStudentEmail(email);
     if (student != null) return capitalize(student.firstName);
@@ -145,13 +116,11 @@ class AuthRules {
       if (_titles.contains(bare)) continue;
       final clean = word.replaceAll(RegExp(r"[^A-Za-zÀ-ÖØ-öø-ÿ'’-]"), '');
       if (clean.isEmpty) continue;
-      // Pertahankan huruf besar yang diketik pengguna, hanya huruf awal.
       return clean[0].toUpperCase() + clean.substring(1);
     }
     return 'Sivitas';
   }
 
-  /// Peran dari email kampus, atau null bila bukan email kampus yang sah.
   static AccountRole? roleOfEmail(String value) {
     final email = normalizeEmail(value);
     if (email.isEmpty || email.length > maxEmailLength) return null;
@@ -187,12 +156,7 @@ class AuthRules {
     }
     final role = roleOfEmail(email);
     if (role == null) {
-      return 'Gunakan email @$studentDomain (mahasiswa) atau '
-          '$staffDomainsLabel (dosen/tendik)';
-    }
-    if (role == AccountRole.student && parseStudentEmail(email) == null) {
-      return 'Email mahasiswa harus berformat NIM_namadepan, '
-          'mis. $studentEmailExample';
+      return 'Gunakan email resmi Unand ($allowedDomainsLabel)';
     }
     return null;
   }
@@ -200,12 +164,9 @@ class AuthRules {
   static bool isValidCampusEmail(String value) =>
       validateCampusEmail(value) == null;
 
-  // -------------------------------------------------------- NIM / NIP
-
   static int idLengthFor(AccountRole role) =>
       role == AccountRole.student ? nimLength : nipLength;
 
-  /// Peran dari NIM/NIP berdasarkan panjang digit, atau null.
   static AccountRole? roleOfCampusId(String value) {
     final id = value.trim();
     if (!RegExp(r'^\d+$').hasMatch(id)) return null;
@@ -214,45 +175,27 @@ class AuthRules {
     return null;
   }
 
-  /// [role] diketahui dari email yang diisi; null = belum diketahui.
-  /// NIM wajib bagi mahasiswa dan harus sama dengan NIM di depan email.
-  /// NIP opsional bagi dosen/tendik (tidak semua punya NIP 18 digit), tetapi
-  /// bila diisi harus valid.
   static String? validateCampusId(
     String? value, {
     AccountRole? role,
     String? email,
   }) {
     final id = value?.trim() ?? '';
-    final label = role?.idLabel ?? 'NIM / NIP';
     if (id.isEmpty) {
-      return role == AccountRole.staff ? null : '$label wajib diisi';
+      return 'Nomor Identitas (NIM / NIP) wajib diisi';
     }
-    if (!RegExp(r'^\d+$').hasMatch(id)) return '$label hanya berisi angka';
-    if (RegExp(r'^0+$').hasMatch(id)) return '$label tidak valid';
-    if (role == null) {
-      if (roleOfCampusId(id) == null) {
-        return 'NIM $nimLength digit atau NIP $nipLength digit';
-      }
-      return null;
+    if (!RegExp(r'^\d+$').hasMatch(id)) {
+      return 'NIM / NIP hanya boleh berisi angka';
     }
-    final length = idLengthFor(role);
-    if (id.length != length) {
-      final hint = role == AccountRole.student
-          ? 'Email @$studentDomain memakai NIM.'
-          : 'Email dosen/tendik memakai NIP.';
-      return '${role.idLabel} harus $length digit. $hint';
+    if (RegExp(r'^0+$').hasMatch(id)) {
+      return 'NIM / NIP tidak valid';
     }
-    final fromEmail = email == null ? null : parseStudentEmail(email)?.nim;
-    if (role == AccountRole.student && fromEmail != null && fromEmail != id) {
-      return 'NIM harus sama dengan NIM di email ($fromEmail)';
+    if (id.length != nimLength && id.length != nipLength) {
+      return 'Masukkan NIM ($nimLength digit) atau NIP ($nipLength digit)';
     }
     return null;
   }
 
-  // ------------------------------------------------------------ Masuk
-
-  /// Identitas di halaman Masuk: email kampus, NIM, atau NIP.
   static String? validateLoginIdentity(String? value) {
     final text = normalizeIdentity(value ?? '');
     if (text.isEmpty) return 'Email kampus, NIM, atau NIP wajib diisi';
@@ -266,12 +209,8 @@ class AuthRules {
     return null;
   }
 
-  /// Di halaman Masuk cukup wajib diisi: aturan kekuatan kata sandi
-  /// tidak dibocorkan dan tidak menghalangi akun lama.
   static String? validateLoginPassword(String? value) =>
       (value == null || value.isEmpty) ? 'Kata sandi wajib diisi' : null;
-
-  // ------------------------------------------------------------- Nama
 
   static final RegExp _nameChars = RegExp(r"^[A-Za-zÀ-ÖØ-öø-ÿ .,'’\-]+$");
 
@@ -292,9 +231,6 @@ class AuthRules {
     return null;
   }
 
-  // -------------------------------------------------------- Kata sandi
-
-  /// Kata sandi baru (daftar, ganti, atur ulang).
   static String? validateNewPassword(
     String? value, {
     String? email,
@@ -359,15 +295,11 @@ class AuthRules {
     return PasswordStrength.weak;
   }
 
-  // ------------------------------------------------------ Kunci sementara
-
-  /// Sisa waktu terkunci, atau null bila tidak terkunci.
   static Duration? lockRemaining(DateTime? lockedUntil, DateTime now) {
     if (lockedUntil == null || !now.isBefore(lockedUntil)) return null;
     return lockedUntil.difference(now);
   }
 
-  /// "4 menit 10 detik" / "35 detik".
   static String durationLabel(Duration duration) {
     final minutes = duration.inMinutes;
     final seconds = duration.inSeconds % 60;

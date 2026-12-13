@@ -2,11 +2,8 @@
 
 import 'package:find_it/modules/reporting/widgets/report_theme.dart';
 
-/// Tab navigasi bawah Beranda.
 enum HomeTab { home, map, matching, account }
 
-/// Navigasi bawah: Beranda · Peta · [+] · Matching · Akun.
-/// Tombol + di tengah sedikit terangkat seperti di desain.
 class HomeBottomNav extends StatelessWidget {
   const HomeBottomNav({
     super.key,

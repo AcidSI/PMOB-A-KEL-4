@@ -1,13 +1,6 @@
 ﻿import 'package:find_it/modules/reporting/domain/report_rules.dart';
 import 'package:find_it/core/models/item.dart';
 
-/// Jenis notifikasi Modul 1 (FR-R06, revisi).
-///
-/// Notifikasi "laporan berhasil dipublikasikan/diubah/dihapus" diganti
-/// snackbar di layar, karena pengguna sedang melihat layar tersebut.
-/// Notifikasi lokal dipakai untuk hal yang terjadi saat pengguna TIDAK
-/// melihat layarnya: masa berlaku hampir habis, laporan kedaluwarsa, dan
-/// pengiriman yang gagal (tersimpan sebagai draf).
 enum ReportNoticeType { expiringSoon, expired, submitFailed }
 
 class ReportNotice {
@@ -30,10 +23,6 @@ class ReportNotice {
   });
 }
 
-/// Jembatan ke notifikasi sistem Android. Implementasi bawaan hanya
-/// mencatat; ganti dengan implementasi berbasis plugin
-/// `flutter_local_notifications` (lihat CATATAN_MODUL_1.md) tanpa mengubah
-/// kode lain.
 abstract class LocalNotificationGateway {
   Future<void> show(ReportNotice notice);
 }
@@ -54,7 +43,6 @@ class ReportNotificationService {
   final DateTime Function() _clock;
   final List<ReportNotice> notices = [];
 
-  /// Kunci dedup agar pengingat yang sama tidak dikirim berulang.
   final Set<String> _sentKeys = {};
 
   List<ReportNotice> get unread =>
@@ -66,8 +54,6 @@ class ReportNotificationService {
     }
   }
 
-  /// Memeriksa laporan milik [userId] dan memunculkan pengingat yang baru.
-  /// Mengembalikan notifikasi yang baru dibuat pada pemanggilan ini.
   List<ReportNotice> checkExpiry(Iterable<Item> items, String? userId) {
     final now = _clock();
     final created = <ReportNotice>[];
@@ -75,7 +61,6 @@ class ReportNotificationService {
       if (!item.isOwnedBy(userId)) continue;
       final expiresAt = item.expiresAt;
       if (expiresAt == null) continue;
-      // Kunci memuat expiresAt agar perpanjangan memicu pengingat baru.
       final stamp = expiresAt.millisecondsSinceEpoch;
       if (item.status == ReportStatus.expired) {
         final key = 'expired:${item.id}:$stamp';

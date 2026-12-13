@@ -5,7 +5,6 @@ import 'package:find_it/modules/auth_profile/services/onboarding_service.dart';
 import 'package:find_it/core/widgets/brand/findit_brand.dart';
 import 'package:find_it/modules/auth_profile/widgets/onboarding_illustrations.dart';
 
-/// Isi satu halaman onboarding.
 class OnboardingPageData {
   final String title;
   final String body;
@@ -18,9 +17,6 @@ class OnboardingPageData {
   });
 }
 
-/// Onboarding 3 halaman: Laporkan → Dicocokkan → Kembali ke pemilik.
-/// Bisa digeser atau memakai tombol; "Lewati"/"Mulai sekarang" menandai
-/// onboarding selesai lalu menuju halaman Masuk.
 class OnboardingScreen extends StatefulWidget {
   const OnboardingScreen({super.key});
 
@@ -133,8 +129,6 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     );
   }
 }
-
-// ======================================================= Widget privat
 
 class _TopBar extends StatelessWidget {
   const _TopBar({

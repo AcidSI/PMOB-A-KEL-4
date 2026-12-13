@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 
-// State reusable untuk proses memuat, hasil kosong, dan kegagalan fetch.
 class LoadingView extends StatelessWidget {
   final String message;
   const LoadingView({super.key, this.message = 'Memuat laporan...'});

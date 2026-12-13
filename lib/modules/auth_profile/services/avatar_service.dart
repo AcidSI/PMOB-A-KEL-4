@@ -7,21 +7,14 @@ import 'package:find_it/modules/reporting/services/device_image_picker.dart'
     show PhotoAccessException;
 import 'package:find_it/modules/reporting/services/image_processor.dart';
 
-/// Mengambil dan menyiapkan foto profil.
-///
-/// Hasil akhir selalu JPEG persegi [outputSize]×[outputSize] px tanpa
-/// metadata EXIF (lokasi GPS ikut terhapus), biasanya 30–80 KB.
 class AvatarService {
   const AvatarService();
 
   static const int outputSize = 512;
   static const int jpegQuality = 85;
 
-  /// Batas ukuran hasil olahan (pengaman; normalnya jauh di bawah ini).
   static const int maxAvatarBytes = 300 * 1024;
 
-  /// [fromCamera] = true membuka kamera depan; false membuka galeri.
-  /// Mengembalikan null bila pengguna membatalkan.
   Future<Uint8List?> pick({required bool fromCamera}) async {
     final XFile? file;
     try {
@@ -39,12 +32,9 @@ class AvatarService {
     return prepare(await file.readAsBytes());
   }
 
-  /// Ubah foto apa pun (JPEG/PNG/HEIC dari galeri) menjadi avatar persegi.
   Future<Uint8List> prepare(Uint8List original) async {
     final Uint8List jpeg;
     try {
-      // Decode lewat mesin Flutter (mendukung lebih banyak format) dan
-      // encode ulang → EXIF hilang, ukuran sudah diperkecil.
       jpeg = await ImageProcessor.compressToLimit(original, force: true);
     } catch (_) {
       throw const PhotoAccessException(
@@ -55,7 +45,6 @@ class AvatarService {
     if (decoded == null) {
       throw const PhotoAccessException('Foto tidak dapat dibaca.');
     }
-    // Potong bagian tengah menjadi persegi lalu perkecil.
     final square = img.copyResizeCropSquare(
       decoded,
       size: outputSize,

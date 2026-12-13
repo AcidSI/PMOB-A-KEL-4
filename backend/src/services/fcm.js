@@ -33,10 +33,6 @@ function initFcm() {
   }
 }
 
-/**
- * Mengirim push notification FCM ke seluruh sesi aktif pengguna di tabel
- * `user_sessions` (hanya memakai FCM untuk notifikasi, BUKAN Firebase DB).
- */
 async function sendPushToUser(userId, { title, body, data = {} }) {
   if (!initFcm()) return { sent: 0, skipped: true };
 
@@ -58,8 +54,6 @@ async function sendPushToUser(userId, { title, body, data = {} }) {
     if (v !== undefined && v !== null) stringData[k] = String(v);
   }
 
-  // Khusus pesan chat terverifikasi, kirim data payload agar Android
-  // memunculkan aksi Direct Reply ("Balas") di luar aplikasi.
   const isChatDirectReply = stringData.type === 'chat';
 
   const message = isChatDirectReply
