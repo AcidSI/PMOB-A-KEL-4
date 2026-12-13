@@ -1,4 +1,5 @@
-﻿import 'package:find_it/modules/reporting/domain/report_rules.dart';
+﻿import 'package:find_it/modules/auth_profile/domain/auth_rules.dart';
+import 'package:find_it/modules/reporting/domain/report_rules.dart';
 
 class Validators {
   Validators._(); // Private constructor to prevent instantiation
@@ -16,46 +17,43 @@ class Validators {
   static String? email(String? value) {
     final requiredError = requiredField(value, fieldName: 'Email');
     if (requiredError != null) return requiredError;
-    final emailRegex = RegExp(r'^[\w.+-]+@[\w-]+(\.[\\w-]+)+$');
+    final emailRegex = RegExp(r'^[\w.+-]+@[\w-]+(\.[\w-]+)+$');
     if (!emailRegex.hasMatch(value!.trim())) {
       return 'Format email tidak valid';
     }
     return null;
   }
 
-  static String? institutionalEmailOrNip(String? value) {
-    final requiredError = requiredField(
-      value,
-      fieldName: 'Email Institusi / NIP',
-    );
-    if (requiredError != null) return requiredError;
+  // ---------------------------------------------------- Auth & Profil
+  // Aturan lengkap ada di AuthRules (modules/auth_profile/domain).
 
-    final input = value!.trim();
-    final isNip = RegExp(r'^\d{5,20}$').hasMatch(input);
+  /// Identitas Masuk: email kampus, NIM (10 digit), atau NIP (18 digit).
+  static String? institutionalEmailOrNip(String? value) =>
+      AuthRules.validateLoginIdentity(value);
 
-    if (!isNip) {
-      if (!input.endsWith('@student.unand.ac.id')) {
-        return 'Masukkan NIP atau email @student.unand.ac.id yang valid';
-      }
-    }
-    return null;
-  }
+  /// Kata sandi di halaman Masuk: cukup wajib diisi.
+  static String? loginPassword(String? value) =>
+      AuthRules.validateLoginPassword(value);
 
+  /// Kata sandi baru (daftar / ganti / atur ulang).
+  static String? newPassword(String? value, {String? email, String? campusId}) =>
+      AuthRules.validateNewPassword(value, email: email, campusId: campusId);
+
+  /// Aturan lama (minimal 8 karakter); dipertahankan untuk kompatibilitas.
   static String? password(String? value) {
     if (value == null || value.isEmpty) return 'Password wajib diisi';
     if (value.length < 8) return 'Password minimal 8 karakter';
     return null;
   }
 
-  static String? confirmPassword(String? value, String originalPassword) {
-    if (value == null || value.isEmpty) {
-      return 'Konfirmasi kata sandi wajib diisi';
-    }
-    if (value != originalPassword) {
-      return 'Kata sandi tidak cocok';
-    }
-    return null;
-  }
+  static String? confirmPassword(String? value, String originalPassword) =>
+      AuthRules.validateConfirmPassword(value, originalPassword);
+
+  static String? campusEmail(String? value) =>
+      AuthRules.validateCampusEmail(value);
+
+  static String? campusId(String? value, {AccountRole? role}) =>
+      AuthRules.validateCampusId(value, role: role);
 
   static String? minLength(
     String? value,
@@ -84,8 +82,12 @@ class Validators {
   }
 
   static String? registerName(String? value) =>
-      requiredField(value, fieldName: 'Nama Lengkap');
+      AuthRules.validateFullName(value, field: 'Nama lengkap');
 
+  /// Nomor WhatsApp opsional (format 08xx / +62 8xx).
+  static String? whatsapp(String? value) => AuthRules.validateWhatsapp(value);
+
+  @Deprecated('Gunakan Validators.whatsapp (WhatsApp bersifat opsional)')
   static String? noWhatsAppp(String? value) =>
       requiredField(value, fieldName: 'Nomor WhatsApp');
 
