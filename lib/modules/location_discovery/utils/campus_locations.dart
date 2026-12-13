@@ -6,42 +6,43 @@ class CampusLocations {
   CampusLocations._();
 
   /// Titik tengah kampus Universitas Andalas (sekitar Gedung Rektorat & Perpustakaan)
-  static const LatLng unandCenter = LatLng(-0.91460, 100.45980);
+  static const LatLng unandCenter = LatLng(-0.91482, 100.46038);
 
   /// Radius perkiraan kampus Unand (meter)
   static const double unandCampusRadiusMeters = 2500.0;
 
   /// Daftar titik referensi gedung dan fasilitas utama di Universitas Andalas
+  /// (diselaraskan dengan koordinat asli OpenStreetMap Kampus Unand Limau Manis)
   static const Map<String, LatLng> landmarks = {
-    'Perpustakaan Pusat': LatLng(-0.91462, 100.45981),
-    'Gedung Rektorat': LatLng(-0.91580, 100.45650),
-    'Parkiran Rektorat': LatLng(-0.91550, 100.45610),
-    'Aula Rektorat': LatLng(-0.91520, 100.45720),
-    'Convention Hall': LatLng(-0.91520, 100.45720),
-    'Kantin Fakultas Teknik': LatLng(-0.91350, 100.46550),
-    'Ruang Kelas GKB 1': LatLng(-0.91520, 100.46210),
-    'Ruang Diskusi GKB 2': LatLng(-0.91500, 100.46280),
-    'Toilet GKB 3': LatLng(-0.91480, 100.46350),
-    'GKB (Gedung Kuliah Bersama)': LatLng(-0.91510, 100.46250),
-    'Lapangan Olahraga': LatLng(-0.91250, 100.46100),
-    'Masjid Kampus': LatLng(-0.91680, 100.45780),
-    'Student Center': LatLng(-0.91380, 100.45890),
-    'Ruang Kelas FMIPA': LatLng(-0.91720, 100.46450),
-    'Lab Komputer Fasilkom': LatLng(-0.91400, 100.46700),
-    'Fakultas Teknologi Informasi': LatLng(-0.91400, 100.46700),
-    'Kantin Pusat': LatLng(-0.91500, 100.46050),
-    'Parkiran Fakultas Ekonomi': LatLng(-0.91800, 100.45900),
-    'Gedung PKM': LatLng(-0.91350, 100.45850),
-    'Fakultas Hukum': LatLng(-0.91750, 100.45800),
+    'Perpustakaan Pusat': LatLng(-0.91333, 100.46040),
+    'Gedung Rektorat': LatLng(-0.91524, 100.45795),
+    'Parkiran Rektorat': LatLng(-0.91507, 100.45754),
+    'Aula Rektorat': LatLng(-0.91524, 100.45795),
+    'Convention Hall': LatLng(-0.91685, 100.45821),
+    'Kantin Fakultas Teknik': LatLng(-0.91334, 100.46440),
+    'Ruang Kelas GKB 1': LatLng(-0.91376, 100.45958),
+    'Ruang Diskusi GKB 2': LatLng(-0.91284, 100.46098),
+    'Toilet GKB 3': LatLng(-0.91274, 100.46193),
+    'GKB (Gedung Kuliah Bersama)': LatLng(-0.91354, 100.46144),
+    'Lapangan Olahraga': LatLng(-0.91619, 100.45901),
+    'Masjid Kampus': LatLng(-0.91748, 100.45739),
+    'Student Center': LatLng(-0.91704, 100.45502),
+    'Ruang Kelas FMIPA': LatLng(-0.91076, 100.46129),
+    'Lab Komputer Fasilkom': LatLng(-0.91531, 100.46100),
+    'Fakultas Teknologi Informasi': LatLng(-0.91531, 100.46100),
+    'Kantin Pusat': LatLng(-0.91423, 100.45977),
+    'Parkiran Fakultas Ekonomi': LatLng(-0.91396, 100.45787),
+    'Gedung PKM': LatLng(-0.91704, 100.45502),
+    'Fakultas Hukum': LatLng(-0.91734, 100.45912),
     'Fakultas Kedokteran': LatLng(-0.91600, 100.46300),
-    'Fakultas Pertanian': LatLng(-0.91650, 100.46050),
-    'Fakultas Peternakan': LatLng(-0.91850, 100.46200),
-    'Fakultas Farmasi': LatLng(-0.91620, 100.46500),
-    'Fakultas Ilmu Budaya': LatLng(-0.91780, 100.46100),
+    'Fakultas Pertanian': LatLng(-0.91144, 100.46017),
+    'Fakultas Peternakan': LatLng(-0.91230, 100.45915),
+    'Fakultas Farmasi': LatLng(-0.91480, 100.46190),
+    'Fakultas Ilmu Budaya': LatLng(-0.91655, 100.46095),
     'Fakultas Keperawatan': LatLng(-0.91580, 100.46400),
-    'Auditorium Unand': LatLng(-0.91610, 100.45720),
+    'Auditorium Unand': LatLng(-0.91478, 100.45876),
     'Danau Unand': LatLng(-0.91300, 100.45950),
-    'Poliklinik Unand': LatLng(-0.91420, 100.45750),
+    'Poliklinik Unand': LatLng(-0.91981, 100.45535),
     'Gerbang Utama Unand': LatLng(-0.92300, 100.44800),
   };
 

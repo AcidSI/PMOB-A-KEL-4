@@ -1,10 +1,12 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:latlong2/latlong.dart';
 
 import 'package:find_it/modules/location_discovery/services/location_service.dart';
+import 'package:find_it/modules/location_discovery/services/nominatim_service.dart';
+import 'package:find_it/modules/location_discovery/services/overpass_service.dart';
 import 'package:find_it/modules/location_discovery/utils/campus_locations.dart';
 
 /// Hasil pemilihan lokasi kampus dari Peta Interaktif
@@ -24,11 +26,11 @@ class CampusLocationResult {
 
 /// Layar Pemilih Lokasi Interaktif Kampus Unand ala Google Maps (FR-L01)
 /// Fitur:
-/// - Peta kampus interaktif dengan pin mengambang di tengah (Center Pin)
-/// - Deteksi otomatis gedung/area kampus terdekat secara live saat peta digeser
-/// - Pencarian cepat nama gedung/fakultas untuk langsung mengarahkan kamera
-/// - Tombol GPS "Lokasi Saya" untuk langsung menyorot posisi pengguna di kampus
-/// - Konfirmasi titik lokasi akurat ke formulir pelaporan
+/// - Peta OpenStreetMap bersih tanpa label manual tambahan
+/// - Pencarian gedung/lokasi via OpenStreetMap Nominatim API (dibatasi khusus wilayah Unand)
+/// - Deteksi otomatis nama gedung/area via Nominatim Reverse Geocoding saat pin digeser di area Unand
+/// - Peta tetap bebas digeser secara manual ke luar kawasan Unand
+/// - Tombol GPS "Lokasi Saya" untuk langsung menyorot posisi pengguna
 class CampusLocationPickerScreen extends StatefulWidget {
   final LatLng? initialCenter;
   final String? initialLocationName;
@@ -50,17 +52,26 @@ class _CampusLocationPickerScreenState extends State<CampusLocationPickerScreen>
 
   final MapController _mapController = MapController();
   final LocationService _locationService = const LocationService();
+  final NominatimService _nominatimService = const NominatimService();
+  final OverpassService _overpassService = const OverpassService();
   final TextEditingController _searchController = TextEditingController();
 
   late LatLng _currentCenter;
-  String _detectedBuilding = 'Mendeteksi gedung...';
-  double _distanceToBuilding = 0.0;
+  String _detectedBuilding = 'Mendeteksi lokasi...';
+  bool _isWithinCampus = true;
   bool _isMapMoving = false;
   bool _isLocatingUser = false;
-  List<String> _filteredLandmarks = [];
-  bool _showSearchOverlay = false;
+  bool _isReverseGeocoding = false;
 
-  Timer? _debounceTimer;
+  bool _isSearching = false;
+  bool _showSearchOverlay = false;
+  List<NominatimPlace> _searchResults = [];
+  String? _searchStatusMessage;
+
+  Timer? _moveDebounceTimer;
+  Timer? _searchDebounceTimer;
+  int _reverseRequestId = 0;
+  int _searchRequestId = 0;
 
   @override
   void initState() {
@@ -76,17 +87,52 @@ class _CampusLocationPickerScreenState extends State<CampusLocationPickerScreen>
 
   @override
   void dispose() {
-    _debounceTimer?.cancel();
+    _moveDebounceTimer?.cancel();
+    _searchDebounceTimer?.cancel();
     _searchController.dispose();
     super.dispose();
   }
 
-  void _updateDetectedLocation(LatLng center) {
-    final details = CampusLocations.getNearestLandmarkDetails(center);
+  Future<void> _updateDetectedLocation(LatLng center) async {
+    final withinUnand = NominatimService.isWithinUnandArea(center);
+    final reqId = ++_reverseRequestId;
+
+    if (!withinUnand) {
+      setState(() {
+        _currentCenter = center;
+        _isWithinCampus = false;
+        _isReverseGeocoding = false;
+        _detectedBuilding = 'Di luar wilayah Universitas Andalas';
+      });
+      return;
+    }
+
     setState(() {
       _currentCenter = center;
-      _detectedBuilding = details.name;
-      _distanceToBuilding = details.distanceMeters;
+      _isWithinCampus = true;
+      _isReverseGeocoding = true;
+    });
+
+    // 1. Cek poligon gedung/fasilitas tepat di bawah pin via Overpass API
+    final overpassBuilding = await _overpassService.findBuildingAt(center);
+    if (!mounted || reqId != _reverseRequestId) return;
+
+    if (overpassBuilding != null) {
+      setState(() {
+        _isReverseGeocoding = false;
+        _detectedBuilding = overpassBuilding.name;
+      });
+      return;
+    }
+
+    // 2. Fallback ke Nominatim Reverse Geocoding (mis. jalan/area terbuka)
+    final place = await _nominatimService.reverseInUnand(center);
+    if (!mounted || reqId != _reverseRequestId) return;
+
+    setState(() {
+      _isReverseGeocoding = false;
+      _detectedBuilding =
+          place?.name ?? CampusLocations.getNearestLandmark(center);
     });
   }
 
@@ -95,8 +141,8 @@ class _CampusLocationPickerScreenState extends State<CampusLocationPickerScreen>
       setState(() => _isMapMoving = true);
     }
 
-    _debounceTimer?.cancel();
-    _debounceTimer = Timer(const Duration(milliseconds: 150), () {
+    _moveDebounceTimer?.cancel();
+    _moveDebounceTimer = Timer(const Duration(milliseconds: 500), () {
       if (mounted) {
         setState(() => _isMapMoving = false);
         _updateDetectedLocation(camera.center);
@@ -104,17 +150,23 @@ class _CampusLocationPickerScreenState extends State<CampusLocationPickerScreen>
     });
   }
 
-  void _moveToLocation(LatLng target, {String? landmarkName}) {
+  void _moveToLocation(LatLng target, {String? locationName}) {
+    _reverseRequestId++;
     _mapController.move(target, 17.5);
+    final withinUnand = NominatimService.isWithinUnandArea(target);
     setState(() {
       _currentCenter = target;
-      if (landmarkName != null) {
-        _detectedBuilding = landmarkName;
-        _distanceToBuilding = 0.0;
+      _isWithinCampus = withinUnand;
+      _isReverseGeocoding = false;
+      if (locationName != null) {
+        _detectedBuilding = locationName;
       }
       _showSearchOverlay = false;
     });
     FocusScope.of(context).unfocus();
+    if (locationName == null) {
+      _updateDetectedLocation(target);
+    }
   }
 
   Future<void> _detectCurrentGpsLocation() async {
@@ -126,7 +178,9 @@ class _CampusLocationPickerScreenState extends State<CampusLocationPickerScreen>
     setState(() => _isLocatingUser = false);
 
     if (res.isSuccess && res.position != null) {
-      _moveToLocation(res.position!);
+      await _updateDetectedLocation(res.position!);
+      _mapController.move(res.position!, 17.5);
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -150,22 +204,40 @@ class _CampusLocationPickerScreenState extends State<CampusLocationPickerScreen>
     }
   }
 
-  void _filterLandmarks(String query) {
-    final q = query.trim().toLowerCase();
-    if (q.isEmpty) {
+  void _onSearchChanged(String query) {
+    _searchDebounceTimer?.cancel();
+    final trimmed = query.trim();
+    if (trimmed.isEmpty) {
+      _searchRequestId++;
       setState(() {
-        _filteredLandmarks = [];
+        _isSearching = false;
+        _searchResults = [];
+        _searchStatusMessage = null;
         _showSearchOverlay = false;
       });
       return;
     }
 
-    final matches = CampusLocations.landmarkNames.where((name) {
-      return name.toLowerCase().contains(q);
-    }).toList();
+    setState(() {
+      _isSearching = true;
+      _showSearchOverlay = true;
+      _searchStatusMessage = null;
+    });
+
+    _searchDebounceTimer = Timer(const Duration(milliseconds: 450), () {
+      _performNominatimSearch(trimmed);
+    });
+  }
+
+  Future<void> _performNominatimSearch(String query) async {
+    final reqId = ++_searchRequestId;
+    final result = await _nominatimService.searchInUnand(query);
+    if (!mounted || reqId != _searchRequestId) return;
 
     setState(() {
-      _filteredLandmarks = matches;
+      _isSearching = false;
+      _searchResults = result.places;
+      _searchStatusMessage = result.message;
       _showSearchOverlay = true;
     });
   }
@@ -186,7 +258,7 @@ class _CampusLocationPickerScreenState extends State<CampusLocationPickerScreen>
       resizeToAvoidBottomInset: false,
       body: Stack(
         children: [
-          // 1. Interactive Campus Map
+          // 1. Interactive Campus Map (OpenStreetMap bersih tanpa label tambahan)
           FlutterMap(
             mapController: _mapController,
             options: MapOptions(
@@ -202,50 +274,13 @@ class _CampusLocationPickerScreenState extends State<CampusLocationPickerScreen>
                 userAgentPackageName: 'id.ac.unand.find_it',
                 maxZoom: 19,
               ),
-
-              // Landmark Labels on Map
-              MarkerLayer(
-                markers: CampusLocations.landmarks.entries.map((entry) {
-                  return Marker(
-                    point: entry.value,
-                    width: 100,
-                    height: 28,
-                    child: Center(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.90),
-                          borderRadius: BorderRadius.circular(8),
-                          border: Border.all(color: Colors.black12),
-                          boxShadow: const [
-                            BoxShadow(color: Colors.black12, blurRadius: 4),
-                          ],
-                        ),
-                        child: Text(
-                          entry.key,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.poppins(
-                            fontSize: 8.5,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.black87,
-                          ),
-                        ),
-                      ),
-                    ),
-                  );
-                }).toList(),
-              ),
             ],
           ),
 
           // 2. Google Maps-style Center Pin
           Center(
             child: Padding(
-              padding: const EdgeInsets.only(bottom: 38), // Pin tip alignment
+              padding: const EdgeInsets.only(bottom: 38),
               child: AnimatedSlide(
                 duration: const Duration(milliseconds: 180),
                 offset: _isMapMoving ? const Offset(0, -0.25) : Offset.zero,
@@ -304,7 +339,7 @@ class _CampusLocationPickerScreenState extends State<CampusLocationPickerScreen>
             ),
           ),
 
-          // 3. Top Floating Search Bar (Gedung/Fakultas)
+          // 3. Top Floating Search Bar (Nominatim API khusus Universitas Andalas)
           SafeArea(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
@@ -330,24 +365,42 @@ class _CampusLocationPickerScreenState extends State<CampusLocationPickerScreen>
                           color: Colors.white,
                           child: TextField(
                             controller: _searchController,
-                            onChanged: _filterLandmarks,
+                            onChanged: _onSearchChanged,
+                            textInputAction: TextInputAction.search,
+                            onSubmitted: (value) {
+                              _searchDebounceTimer?.cancel();
+                              if (value.trim().isNotEmpty) {
+                                _performNominatimSearch(value.trim());
+                              }
+                            },
                             decoration: InputDecoration(
-                              hintText: 'Cari nama gedung atau fakultas...',
+                              hintText: 'Cari gedung di Unand (OSM)...',
                               hintStyle: GoogleFonts.poppins(fontSize: 12),
                               prefixIcon: const Icon(
                                 Icons.search,
                                 color: _primaryGreen,
                                 size: 20,
                               ),
-                              suffixIcon: _searchController.text.isNotEmpty
-                                  ? IconButton(
-                                      icon: const Icon(Icons.clear, size: 18),
-                                      onPressed: () {
-                                        _searchController.clear();
-                                        _filterLandmarks('');
-                                      },
+                              suffixIcon: _isSearching
+                                  ? const Padding(
+                                      padding: EdgeInsets.all(12),
+                                      child: SizedBox(
+                                        width: 16,
+                                        height: 16,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 2,
+                                        ),
+                                      ),
                                     )
-                                  : null,
+                                  : (_searchController.text.isNotEmpty
+                                      ? IconButton(
+                                          icon: const Icon(Icons.clear, size: 18),
+                                          onPressed: () {
+                                            _searchController.clear();
+                                            _onSearchChanged('');
+                                          },
+                                        )
+                                      : null),
                               border: InputBorder.none,
                               contentPadding: const EdgeInsets.symmetric(
                                 vertical: 12,
@@ -360,11 +413,11 @@ class _CampusLocationPickerScreenState extends State<CampusLocationPickerScreen>
                     ],
                   ),
 
-                  // Search Suggestions Overlay List
-                  if (_showSearchOverlay && _filteredLandmarks.isNotEmpty)
+                  // Search Suggestions / Rejection Overlay
+                  if (_showSearchOverlay)
                     Container(
                       margin: const EdgeInsets.only(top: 8, left: 48),
-                      constraints: const BoxConstraints(maxHeight: 220),
+                      constraints: const BoxConstraints(maxHeight: 240),
                       decoration: BoxDecoration(
                         color: Colors.white,
                         borderRadius: BorderRadius.circular(16),
@@ -376,34 +429,98 @@ class _CampusLocationPickerScreenState extends State<CampusLocationPickerScreen>
                           ),
                         ],
                       ),
-                      child: ListView.separated(
-                        shrinkWrap: true,
-                        padding: const EdgeInsets.symmetric(vertical: 6),
-                        itemCount: _filteredLandmarks.length,
-                        separatorBuilder: (context, index) =>
-                            const Divider(height: 1, indent: 16, endIndent: 16),
-                        itemBuilder: (context, idx) {
-                          final name = _filteredLandmarks[idx];
-                          final coords = CampusLocations.landmarks[name]!;
-                          return ListTile(
-                            dense: true,
-                            leading: const Icon(
-                              Icons.apartment_rounded,
-                              color: _primaryGreen,
-                              size: 20,
-                            ),
-                            title: Text(
-                              name,
-                              style: GoogleFonts.poppins(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
+                      child: _isSearching
+                          ? Padding(
+                              padding: const EdgeInsets.all(16),
+                              child: Row(
+                                children: [
+                                  const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 12),
+                                  Text(
+                                    'Mencari di area Universitas Andalas...',
+                                    style: GoogleFonts.poppins(fontSize: 12),
+                                  ),
+                                ],
                               ),
-                            ),
-                            onTap: () =>
-                                _moveToLocation(coords, landmarkName: name),
-                          );
-                        },
-                      ),
+                            )
+                          : (_searchResults.isEmpty
+                              ? Padding(
+                                  padding: const EdgeInsets.all(14),
+                                  child: Row(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Icon(
+                                        Icons.location_off_outlined,
+                                        color: Colors.orange.shade700,
+                                        size: 20,
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Expanded(
+                                        child: Text(
+                                          _searchStatusMessage ??
+                                              'Lokasi tidak ditemukan di wilayah Universitas Andalas.',
+                                          style: GoogleFonts.poppins(
+                                            fontSize: 11.5,
+                                            color: Colors.grey.shade800,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                )
+                              : ListView.separated(
+                                  shrinkWrap: true,
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 6,
+                                  ),
+                                  itemCount: _searchResults.length,
+                                  separatorBuilder: (context, index) =>
+                                      const Divider(
+                                        height: 1,
+                                        indent: 16,
+                                        endIndent: 16,
+                                      ),
+                                  itemBuilder: (context, idx) {
+                                    final place = _searchResults[idx];
+                                    return ListTile(
+                                      dense: true,
+                                      leading: const Icon(
+                                        Icons.place_outlined,
+                                        color: _primaryGreen,
+                                        size: 20,
+                                      ),
+                                      title: Text(
+                                        place.name,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: GoogleFonts.poppins(
+                                          fontSize: 12.5,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                      subtitle: Text(
+                                        place.displayName,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: GoogleFonts.poppins(
+                                          fontSize: 10.5,
+                                          color: Colors.grey.shade600,
+                                        ),
+                                      ),
+                                      onTap: () => _moveToLocation(
+                                        place.coordinates,
+                                        locationName: place.name,
+                                      ),
+                                    );
+                                  },
+                                )),
                     ),
                 ],
               ),
@@ -440,7 +557,7 @@ class _CampusLocationPickerScreenState extends State<CampusLocationPickerScreen>
                   onPressed: () {
                     _moveToLocation(
                       CampusLocations.unandCenter,
-                      landmarkName: 'Pusat Kampus Unand',
+                      locationName: 'Universitas Andalas',
                     );
                   },
                   child: const Icon(Icons.school_outlined),
@@ -478,12 +595,18 @@ class _CampusLocationPickerScreenState extends State<CampusLocationPickerScreen>
                         Container(
                           padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFECFDF5),
+                            color: _isWithinCampus
+                                ? const Color(0xFFECFDF5)
+                                : Colors.orange.shade50,
                             borderRadius: BorderRadius.circular(14),
                           ),
-                          child: const Icon(
-                            Icons.apartment_rounded,
-                            color: _primaryGreen,
+                          child: Icon(
+                            _isWithinCampus
+                                ? Icons.apartment_rounded
+                                : Icons.explore_outlined,
+                            color: _isWithinCampus
+                                ? _primaryGreen
+                                : Colors.orange.shade800,
                             size: 26,
                           ),
                         ),
@@ -493,7 +616,9 @@ class _CampusLocationPickerScreenState extends State<CampusLocationPickerScreen>
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                'Gedung / Area Terdeteksi',
+                                _isWithinCampus
+                                    ? 'Lokasi Terdeteksi (OpenStreetMap)'
+                                    : 'Area Manual di Luar Kampus',
                                 style: GoogleFonts.poppins(
                                   fontSize: 10.5,
                                   color: Colors.grey.shade600,
@@ -501,13 +626,17 @@ class _CampusLocationPickerScreenState extends State<CampusLocationPickerScreen>
                                 ),
                               ),
                               Text(
-                                _detectedBuilding,
+                                _isReverseGeocoding
+                                    ? 'Mencari nama lokasi...'
+                                    : _detectedBuilding,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: GoogleFonts.poppins(
                                   fontSize: 15,
                                   fontWeight: FontWeight.w700,
-                                  color: _primaryGreen,
+                                  color: _isWithinCampus
+                                      ? _primaryGreen
+                                      : Colors.orange.shade900,
                                 ),
                               ),
                             ],
@@ -517,7 +646,7 @@ class _CampusLocationPickerScreenState extends State<CampusLocationPickerScreen>
                     ),
                     const SizedBox(height: 10),
 
-                    // Status Jarak & Koordinat GPS
+                    // Status Area & Koordinat GPS
                     Row(
                       children: [
                         Container(
@@ -530,15 +659,15 @@ class _CampusLocationPickerScreenState extends State<CampusLocationPickerScreen>
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: Text(
-                            _distanceToBuilding <= 100
-                                ? '✓ Tepat di kawasan gedung'
-                                : '±${_distanceToBuilding.round()}m dari gedung',
+                            _isWithinCampus
+                                ? '✓ Di wilayah Universitas Andalas'
+                                : '• Nominatim nonaktif di luar Unand',
                             style: GoogleFonts.poppins(
                               fontSize: 10,
                               fontWeight: FontWeight.w600,
-                              color: _distanceToBuilding <= 100
+                              color: _isWithinCampus
                                   ? _primaryGreen
-                                  : Colors.grey.shade700,
+                                  : Colors.orange.shade800,
                             ),
                           ),
                         ),

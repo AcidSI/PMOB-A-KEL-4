@@ -1,5 +1,6 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 
+import 'package:find_it/core/data/app_data.dart';
 import 'package:find_it/core/models/item.dart';
 import 'package:find_it/modules/reporting/screens/add_report_screen.dart';
 import 'package:find_it/modules/location_discovery/screens/campus_location_picker_screen.dart';
@@ -77,6 +78,30 @@ class AppRoutes {
         if (arguments is Item) {
           return MaterialPageRoute<String>(
             builder: (_) => DetailScreen(item: arguments),
+            settings: settings,
+          );
+        }
+        if (arguments is String) {
+          final item = AppData.repository.findById(arguments);
+          if (item != null) {
+            return MaterialPageRoute<String>(
+              builder: (_) => DetailScreen(item: item),
+              settings: settings,
+            );
+          }
+          return MaterialPageRoute<void>(
+            builder: (_) => Scaffold(
+              appBar: AppBar(title: const Text('Item tidak ditemukan')),
+              body: Center(
+                child: Padding(
+                  padding: const EdgeInsets.all(24),
+                  child: Text(
+                    'Item dengan id "$arguments" tidak ada pada data aplikasi.',
+                    textAlign: TextAlign.center,
+                  ),
+                ),
+              ),
+            ),
             settings: settings,
           );
         }

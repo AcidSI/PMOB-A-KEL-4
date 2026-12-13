@@ -1,9 +1,12 @@
-﻿import 'dart:async';
+import 'dart:async';
 
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import 'package:find_it/core/data/app_data.dart';
 import 'package:find_it/core/data/item_repository.dart';
+import 'package:find_it/main.dart';
 import 'package:find_it/modules/reporting/domain/report_rules.dart';
 import 'package:find_it/core/models/item.dart';
 import 'package:find_it/modules/matching_claim/models/match.dart';
@@ -407,7 +410,9 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
           // Kartu aksi cepat menumpang di lengkungan bawah header.
           HomeHeaderOverlap(child: _buildQuickActions()),
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
+          _padded(const _RegistrationCard()),
+          const SizedBox(height: 16),
           if (match != null) ...[
             _padded(
               HomeMatchBanner(
@@ -561,6 +566,81 @@ class _HomeScreenState extends State<HomeScreen> {
         ],
       ),
       child: child,
+    );
+  }
+}
+
+/// Menampilkan status izin dan Firebase Installation ID perangkat.
+/// Nilai FID disalin ke Firebase console untuk mengirim notifikasi uji.
+class _RegistrationCard extends StatelessWidget {
+  const _RegistrationCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final textTheme = Theme.of(context).textTheme;
+
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: ReportColors.surface,
+        borderRadius: BorderRadius.circular(ReportRadius.card),
+        border: Border.all(color: ReportColors.line),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Status perangkat',
+            style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 8),
+          ValueListenableBuilder<AuthorizationStatus?>(
+            valueListenable: notificationService.authorizationStatus,
+            builder: (context, status, _) {
+              return Text('Izin notifikasi: ${status ?? "belum diketahui"}');
+            },
+          ),
+          const SizedBox(height: 12),
+          ValueListenableBuilder<String?>(
+            valueListenable: notificationService.installationId,
+            builder: (context, id, _) {
+              if (id == null) {
+                return const Row(
+                  children: [
+                    SizedBox(
+                      height: 16,
+                      width: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    SizedBox(width: 12),
+                    Text('Mendaftarkan perangkat ke FCM...'),
+                  ],
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SelectableText(id, style: textTheme.bodySmall),
+                  const SizedBox(height: 8),
+                  OutlinedButton.icon(
+                    onPressed: () async {
+                      await Clipboard.setData(ClipboardData(text: id));
+                      if (!context.mounted) return;
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        const SnackBar(
+                          content: Text('Installation ID berhasil disalin'),
+                        ),
+                      );
+                    },
+                    icon: const Icon(Icons.copy),
+                    label: const Text('Salin Installation ID'),
+                  ),
+                ],
+              );
+            },
+          ),
+        ],
+      ),
     );
   }
 }

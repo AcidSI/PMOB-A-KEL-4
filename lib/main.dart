@@ -1,10 +1,21 @@
-﻿import 'package:flutter/material.dart';
+import 'package:firebase_core/firebase_core.dart';
+import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
 import 'package:find_it/core/routes/app_routes.dart';
+import 'package:find_it/firebase_options.dart';
+import 'package:find_it/services/notification_service.dart';
 
-void main() {
+/// Kunci navigator global, dipakai NotificationService untuk berpindah
+/// layar ketika notifikasi ditekan.
+final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
+
+final NotificationService notificationService =
+    NotificationService(navigatorKey);
+
+Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   SystemChrome.setSystemUIOverlayStyle(
     const SystemUiOverlayStyle(
@@ -12,6 +23,17 @@ void main() {
       statusBarIconBrightness: Brightness.dark,
     ),
   );
+
+  await Firebase.initializeApp(
+    options: DefaultFirebaseOptions.currentPlatform,
+  );
+
+  // Didaftarkan sebelum runApp agar pesan yang tiba saat aplikasi
+  // tertutup tetap tertangani.
+  FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
+
+  await notificationService.init();
+
   runApp(const FindItApp());
 }
 
@@ -23,6 +45,7 @@ class FindItApp extends StatelessWidget {
     return MaterialApp(
       title: 'Find!t',
       debugShowCheckedModeBanner: false,
+      navigatorKey: navigatorKey,
       theme: ThemeData(
         useMaterial3: true,
         colorScheme: ColorScheme.fromSeed(

@@ -1,4 +1,4 @@
-﻿import 'dart:async';
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_map/flutter_map.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -518,37 +518,6 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
           urlTemplate: 'https://tile.openstreetmap.org/{z}/{x}/{y}.png',
           userAgentPackageName: 'id.ac.unand.find_it',
           maxZoom: 19,
-        ),
-
-        // Marker Titik Gedung Utama Unand
-        MarkerLayer(
-          markers: CampusLocations.landmarks.entries.map((entry) {
-            return Marker(
-              point: entry.value,
-              width: 90,
-              height: 28,
-              child: Center(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.88),
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: Colors.black12),
-                  ),
-                  child: Text(
-                    entry.key,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.poppins(
-                      fontSize: 8,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.black87,
-                    ),
-                  ),
-                ),
-              ),
-            );
-          }).toList(),
         ),
 
         // Marker Posisi GPS Pengguna (FR-L01)

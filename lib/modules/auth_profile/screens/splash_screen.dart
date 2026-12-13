@@ -1,10 +1,11 @@
-﻿import 'dart:async';
+import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:find_it/core/routes/app_routes.dart';
 import 'package:find_it/core/services/app_session.dart';
+import 'package:find_it/main.dart';
 import 'package:find_it/modules/auth_profile/services/onboarding_service.dart';
 import 'package:find_it/core/widgets/brand/findit_brand.dart';
 
@@ -55,8 +56,9 @@ class _SplashScreenState extends State<SplashScreen>
   Future<void> _goNext() async {
     if (_navigated) return;
     _navigated = true;
+    final hasNotification = notificationService.hasPendingInitialMessage;
     final String route;
-    if (AppSession.userId != null) {
+    if (hasNotification || AppSession.userId != null) {
       route = AppRoutes.home;
     } else if (await OnboardingService.isCompleted()) {
       route = AppRoutes.login;
@@ -65,6 +67,11 @@ class _SplashScreenState extends State<SplashScreen>
     }
     if (!mounted) return;
     Navigator.pushReplacementNamed(context, route);
+    if (hasNotification) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        notificationService.consumePendingInitialMessage();
+      });
+    }
   }
 
   @override

@@ -1,4 +1,4 @@
-﻿import 'package:flutter/foundation.dart';
+import 'package:flutter/foundation.dart';
 
 import 'package:find_it/modules/reporting/domain/report_rules.dart';
 import 'package:find_it/modules/location_discovery/utils/campus_locations.dart';
@@ -68,8 +68,8 @@ class ItemRepository {
       eventDate: DateTime(2026, 10, 9, 10),
       reporter: 'Pemilik laporan',
       ownerId: 'user:founder@student.unand.ac.id',
-      latitude: -0.9142,
-      longitude: 100.4598,
+      latitude: -0.91748,
+      longitude: 100.45739,
     ),
     Item(
       id: 'sample-tumbler',
@@ -86,8 +86,8 @@ class ItemRepository {
       reporter: 'Pelapor',
       ownerId: 'reporter:sample-tumbler',
       assetPath: 'assets/images/tumbler.jpg',
-      latitude: -0.9148,
-      longitude: 100.4596,
+      latitude: -0.91335,
+      longitude: 100.46042,
     ),
     Item(
       id: 'found-laptop-demo',
@@ -103,8 +103,8 @@ class ItemRepository {
       reporter: 'Pemilik laporan',
       ownerId: 'user:founder@student.unand.ac.id',
       verificationDetails: const ['Ada stiker kecil di dekat engsel kiri.'],
-      latitude: -0.9148,
-      longitude: 100.4596,
+      latitude: -0.91331,
+      longitude: 100.46038,
     ),
     Item(
       id: 'found-wallet-demo',
@@ -123,8 +123,8 @@ class ItemRepository {
         'Di dalamnya ada gantungan kunci berbentuk daun.',
       ],
       assetPath: 'assets/images/dompet.jpg',
-      latitude: -0.9165,
-      longitude: 100.4575,
+      latitude: -0.91334,
+      longitude: 100.46440,
     ),
     Item(
       id: 'found-001',
@@ -139,8 +139,8 @@ class ItemRepository {
       reporter: 'Petugas Perpus',
       ownerId: 'user:petugas@unand.ac.id',
       iconCategory: 'book',
-      latitude: -0.91462,
-      longitude: 100.45981,
+      latitude: -0.91333,
+      longitude: 100.46040,
     ),
     Item(
       id: 'found-002',
@@ -155,8 +155,8 @@ class ItemRepository {
       reporter: 'Satpam FE',
       ownerId: 'user:satpam@unand.ac.id',
       iconCategory: 'key',
-      latitude: -0.91800,
-      longitude: 100.45900,
+      latitude: -0.91396,
+      longitude: 100.45787,
     ),
     Item(
       id: 'found-003',
@@ -171,8 +171,8 @@ class ItemRepository {
       reporter: 'Cleaning Service',
       ownerId: 'user:cleaning@unand.ac.id',
       iconCategory: 'tumbler',
-      latitude: -0.91520,
-      longitude: 100.46210,
+      latitude: -0.91376,
+      longitude: 100.45958,
     ),
   ];
 
