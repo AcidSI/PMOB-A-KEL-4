@@ -4,7 +4,7 @@ import 'package:find_it/modules/auth_profile/domain/auth_rules.dart';
 
 /// Data akun pengguna Find!t (tanpa kata sandi).
 ///
-/// Profil (nama, WhatsApp, preferensi) disimpan di akun, bukan di sesi,
+/// Profil (nama, preferensi) disimpan di akun, bukan di sesi,
 /// sehingga tidak hilang saat pengguna keluar lalu masuk lagi.
 class UserAccount {
   const UserAccount({
@@ -13,7 +13,6 @@ class UserAccount {
     required this.fullName,
     required this.createdAt,
     this.campusId,
-    this.whatsapp,
     this.emailVerified = false,
     this.matchAlertsEnabled = true,
     this.avatar,
@@ -27,9 +26,6 @@ class UserAccount {
   final String? campusId;
   final AccountRole role;
   final String fullName;
-
-  /// Bentuk baku `08xxxxxxxxxx`; null = tidak diisi.
-  final String? whatsapp;
   final bool emailVerified;
   final bool matchAlertsEnabled;
   final DateTime createdAt;
@@ -45,8 +41,6 @@ class UserAccount {
 
   UserAccount copyWith({
     String? fullName,
-    String? whatsapp,
-    bool clearWhatsapp = false,
     bool? emailVerified,
     bool? matchAlertsEnabled,
     Uint8List? avatar,
@@ -58,7 +52,6 @@ class UserAccount {
       role: role,
       fullName: fullName ?? this.fullName,
       createdAt: createdAt,
-      whatsapp: clearWhatsapp ? null : (whatsapp ?? this.whatsapp),
       emailVerified: emailVerified ?? this.emailVerified,
       matchAlertsEnabled: matchAlertsEnabled ?? this.matchAlertsEnabled,
       avatar: clearAvatar ? null : (avatar ?? this.avatar),
@@ -73,7 +66,6 @@ class RegistrationData {
     required this.campusId,
     required this.email,
     required this.password,
-    this.whatsapp,
   });
 
   final String fullName;
@@ -82,5 +74,4 @@ class RegistrationData {
   final String campusId;
   final String email;
   final String password;
-  final String? whatsapp;
 }

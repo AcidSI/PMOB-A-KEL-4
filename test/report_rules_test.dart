@@ -1,4 +1,4 @@
-﻿import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_test/flutter_test.dart';
 
 import 'package:find_it/modules/reporting/domain/report_rules.dart';
 import 'package:find_it/core/models/item.dart';
@@ -80,13 +80,6 @@ void main() {
         ReportRules.validateSensitiveTitle('Elektronik', 'HP 2411522019'),
         isNull,
       );
-    });
-
-    test('format WhatsApp', () {
-      expect(ReportRules.validateWhatsapp(''), isNull);
-      expect(ReportRules.validateWhatsapp('081234567890'), isNull);
-      expect(ReportRules.validateWhatsapp('+62 812-3456-7890'), isNull);
-      expect(ReportRules.validateWhatsapp('12345'), isNotNull);
     });
   });
 

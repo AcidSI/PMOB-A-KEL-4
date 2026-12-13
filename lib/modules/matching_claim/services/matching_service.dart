@@ -1,11 +1,22 @@
-﻿import 'dart:math' as math;
+import 'dart:math' as math;
+
+import 'package:flutter/foundation.dart';
 
 import 'package:find_it/modules/matching_claim/models/claim.dart';
 import 'package:find_it/core/models/item.dart';
 import 'package:find_it/modules/matching_claim/models/match.dart';
 
 class MatchingService {
-  MatchingService({required this.items});
+  MatchingService({
+    required this.items,
+    this.onClaimPersisted,
+    this.onCommentPersisted,
+    this.onMatchStatePersisted,
+    this.onItemStatusChanged,
+    this.onNotificationCreated,
+    this.onChatMessageCreated,
+    this.onAbuseReportPersisted,
+  });
 
   static const double notificationThreshold = 60;
   static const double highMatchThreshold = 80;
@@ -28,10 +39,67 @@ class MatchingService {
   final List<Item> items;
   final List<ItemMatch> matches = [];
   final List<Claim> claims = [];
-  final List<ClaimComment> comments = [];
+  final List<ClaimComment> _comments = [];
+  final List<UserAbuseReport> abuseReports = [];
   final List<ModuleNotification> notifications = [];
   final Map<String, DateTime> _suspendedUntil = {};
+  final Map<String, MatchStatus> _persistedMatchStates = {};
   int _nextId = 0;
+
+  /// Berubah setiap kali ada pesan chat baru (termasuk balasan dari bilah
+  /// notifikasi luar aplikasi), agar layar Chat terbarui otomatis.
+  final ValueNotifier<int> chatChanges = ValueNotifier<int>(0);
+
+  /// Riwayat pesan bersifat append-only (tidak dapat dihapus/diubah).
+  List<ClaimComment> get comments => List.unmodifiable(_comments);
+
+  void Function(Claim claim)? onClaimPersisted;
+  void Function(ClaimComment comment)? onCommentPersisted;
+  void Function(String matchId, MatchStatus status)? onMatchStatePersisted;
+  void Function(Item item)? onItemStatusChanged;
+  void Function(ModuleNotification notification, {String? matchId})?
+  onNotificationCreated;
+  void Function({
+    required Claim claim,
+    required Item foundItem,
+    required ClaimComment comment,
+    required String recipientId,
+  })? onChatMessageCreated;
+  void Function(UserAbuseReport report)? onAbuseReportPersisted;
+
+  /// Memuat klaim, komentar, laporan pelanggaran, dan status kecocokan dari SQLite.
+  void hydrateState({
+    Iterable<Claim> savedClaims = const [],
+    Iterable<ClaimComment> savedComments = const [],
+    Iterable<UserAbuseReport> savedAbuseReports = const [],
+    Map<String, MatchStatus> savedMatchStates = const {},
+  }) {
+    _persistedMatchStates
+      ..clear()
+      ..addAll(savedMatchStates);
+    claims
+      ..clear()
+      ..addAll(savedClaims);
+    _comments
+      ..clear()
+      ..addAll(savedComments);
+    abuseReports
+      ..clear()
+      ..addAll(savedAbuseReports);
+
+    var maxSeq = _nextId;
+    for (final entry in [
+      ...claims.map((c) => c.id),
+      ..._comments.map((c) => c.id),
+      ...abuseReports.map((r) => r.id),
+    ]) {
+      final tail = entry.split('-').last;
+      final parsed = int.tryParse(tail);
+      if (parsed != null && parsed > maxSeq) maxSeq = parsed;
+    }
+    _nextId = maxSeq;
+    chatChanges.value++;
+  }
 
   List<ItemMatch> get visibleMatches =>
       matches.where((match) => match.status != MatchStatus.dismissed).toList()
@@ -48,7 +116,7 @@ class MatchingService {
         ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
 
   List<ClaimComment> commentsFor(String claimId) =>
-      comments.where((comment) => comment.claimId == claimId).toList()
+      _comments.where((comment) => comment.claimId == claimId).toList()
         ..sort((a, b) => a.createdAt.compareTo(b.createdAt));
 
   List<ModuleNotification> notificationsFor(String userId) =>
@@ -122,6 +190,7 @@ class MatchingService {
 
         final id = '${lost.id}::${found.id}';
         final old = previous[id];
+        final persistedStatus = _persistedMatchStates[id];
         final match = ItemMatch(
           id: id,
           lostItemId: lost.id,
@@ -131,7 +200,7 @@ class MatchingService {
           timeScore: time,
           categoryMultiplier: multiplier,
           score: score.clamp(0, 100).toDouble(),
-          status: old?.status ?? MatchStatus.suggested,
+          status: old?.status ?? persistedStatus ?? MatchStatus.suggested,
         );
         candidates.add(match);
       }
@@ -175,6 +244,8 @@ class MatchingService {
     final match = matchById(matchId);
     if (match != null && match.status == MatchStatus.suggested) {
       match.status = MatchStatus.viewed;
+      _persistedMatchStates[matchId] = MatchStatus.viewed;
+      onMatchStatePersisted?.call(matchId, MatchStatus.viewed);
     }
   }
 
@@ -188,6 +259,8 @@ class MatchingService {
       throw StateError('Kecocokan dengan klaim aktif tidak dapat diabaikan.');
     }
     match.status = MatchStatus.dismissed;
+    _persistedMatchStates[matchId] = MatchStatus.dismissed;
+    onMatchStatePersisted?.call(matchId, MatchStatus.dismissed);
   }
 
   Claim submitClaim({
@@ -197,8 +270,6 @@ class MatchingService {
     required String answers,
     required String reason,
     required String evidence,
-    required String? claimantWhatsapp,
-    required bool claimantSharesContact,
     DateTime? now,
   }) {
     final currentTime = now ?? DateTime.now();
@@ -263,23 +334,33 @@ class MatchingService {
       answers: answers.trim(),
       reason: reason.trim(),
       evidence: evidence.trim(),
-      claimantWhatsapp: _optional(claimantWhatsapp),
-      claimantSharesContact: claimantSharesContact,
       createdAt: currentTime,
     );
     claims.add(claim);
     match.status = MatchStatus.claimed;
+    _persistedMatchStates[match.id] = MatchStatus.claimed;
     found.status = ReportStatus.inVerification;
     lost.status = ReportStatus.inVerification;
+    onClaimPersisted?.call(claim);
+    onMatchStatePersisted?.call(match.id, MatchStatus.claimed);
+    onItemStatusChanged?.call(found);
+    onItemStatusChanged?.call(lost);
     _addNotification(
       found.ownerId,
       'Klaim baru',
       'Ada klaim baru untuk ${found.nameItem}.',
       currentTime,
+      matchId: match.id,
     );
     return claim;
   }
 
+  /// Mengirim pesan chat serah terima di dalam aplikasi.
+  ///
+  /// Aturan keamanan anti-pemerasan:
+  /// 1. Hanya terbuka SETELAH penemu menyetujui verifikasi klaim (`approved`).
+  /// 2. Hanya penemu & pemilik kehilangan yang terlibat yang dapat mengirim.
+  /// 3. Riwayat percakapan bersifat append-only (tidak dapat diubah/dihapus).
   ClaimComment addComment({
     required String claimId,
     required String senderId,
@@ -291,14 +372,21 @@ class MatchingService {
     final found = _foundItem(claim.foundItemId);
     if (found == null ||
         (senderId != claim.claimantId && senderId != found.ownerId)) {
-      throw StateError('Hanya pihak yang terlibat yang dapat berkomentar.');
+      throw StateError('Hanya pihak yang terlibat yang dapat mengirim pesan.');
     }
-    if (claim.status == ClaimStatus.rejected ||
-        claim.status == ClaimStatus.cancelled) {
-      throw StateError('Komentar tidak dapat ditambahkan ke klaim tertutup.');
+    if (claim.status != ClaimStatus.approved) {
+      throw StateError(
+        'Chat dalam aplikasi hanya terbuka setelah penemu menyetujui '
+        'verifikasi klaim.',
+      );
+    }
+    if (found.status == ReportStatus.resolved) {
+      throw StateError(
+        'Serah terima sudah selesai; riwayat percakapan diarsipkan permanen.',
+      );
     }
     if (message.trim().isEmpty) {
-      throw StateError('Komentar tidak boleh kosong.');
+      throw StateError('Pesan tidak boleh kosong.');
     }
     final comment = ClaimComment(
       id: _id('comment'),
@@ -307,21 +395,89 @@ class MatchingService {
       message: message.trim(),
       createdAt: now ?? DateTime.now(),
     );
-    comments.add(comment);
-    _addNotification(
-      senderId == claim.claimantId ? found.ownerId : claim.claimantId,
-      'Komentar klaim',
-      'Ada komentar baru terkait ${found.nameItem}.',
-      comment.createdAt,
-    );
+    _comments.add(comment);
+    chatChanges.value++;
+    onCommentPersisted?.call(comment);
+
+    final recipientId =
+        senderId == claim.claimantId ? found.ownerId : claim.claimantId;
+    if (recipientId != null && recipientId.isNotEmpty) {
+      final notice = ModuleNotification(
+        id: _id('notification'),
+        recipientId: recipientId,
+        title: 'Pesan chat: ${found.nameItem}',
+        message: comment.message,
+        createdAt: comment.createdAt,
+      );
+      notifications.add(notice);
+      if (onChatMessageCreated != null) {
+        onChatMessageCreated!(
+          claim: claim,
+          foundItem: found,
+          comment: comment,
+          recipientId: recipientId,
+        );
+      } else {
+        onNotificationCreated?.call(notice, matchId: claim.matchId);
+      }
+    }
     return comment;
   }
+
+  /// Melaporkan indikasi pemerasan atau penyalahgunaan pengguna pada klaim.
+  UserAbuseReport reportAbuse({
+    required String claimId,
+    required String reporterId,
+    required AbuseReportReason reason,
+    String note = '',
+    DateTime? now,
+  }) {
+    final claim = claimById(claimId);
+    if (claim == null) throw StateError('Klaim tidak ditemukan.');
+    final found = _foundItem(claim.foundItemId);
+    final ownerId = found?.ownerId;
+    if (found == null ||
+        ownerId == null ||
+        (reporterId != claim.claimantId && reporterId != ownerId)) {
+      throw StateError(
+        'Hanya pihak yang terlibat dalam klaim yang dapat melapor.',
+      );
+    }
+    final reportedUserId =
+        reporterId == claim.claimantId ? ownerId : claim.claimantId;
+    final alreadyReported = abuseReports.any(
+      (entry) =>
+          entry.claimId == claimId &&
+          entry.reporterId == reporterId &&
+          entry.reason == reason,
+    );
+    if (alreadyReported) {
+      throw StateError(
+        'Laporan dengan kategori ini sudah tercatat untuk ditinjau petugas.',
+      );
+    }
+    final report = UserAbuseReport(
+      id: _id('abuse'),
+      claimId: claimId,
+      reportId: found.id,
+      reporterId: reporterId,
+      reportedUserId: reportedUserId,
+      reason: reason,
+      note: note.trim(),
+      createdAt: now ?? DateTime.now(),
+    );
+    abuseReports.insert(0, report);
+    onAbuseReportPersisted?.call(report);
+    return report;
+  }
+
+  List<UserAbuseReport> abuseReportsForClaim(String claimId) =>
+      abuseReports.where((r) => r.claimId == claimId).toList();
 
   void decideClaim({
     required String claimId,
     required String ownerId,
     required bool approve,
-    required bool ownerSharesContact,
     DateTime? now,
   }) {
     final claim = claimById(claimId);
@@ -345,10 +501,13 @@ class MatchingService {
     final currentTime = now ?? DateTime.now();
     claim.status = approve ? ClaimStatus.approved : ClaimStatus.rejected;
     claim.decidedAt = currentTime;
-    claim.ownerSharesContact = approve && ownerSharesContact;
     if (!approve) {
       final match = matchById(claim.matchId);
-      if (match != null) match.status = MatchStatus.viewed;
+      if (match != null) {
+        match.status = MatchStatus.viewed;
+        _persistedMatchStates[match.id] = MatchStatus.viewed;
+        onMatchStatePersisted?.call(match.id, MatchStatus.viewed);
+      }
       final recentRejections = claims.where(
         (entry) =>
             entry.claimantId == claim.claimantId &&
@@ -362,12 +521,15 @@ class MatchingService {
         _suspendedUntil[claim.claimantId] = currentTime.add(claimSuspension);
       }
       _restoreFoundStatusIfNoOpenClaims(found!);
+      onClaimPersisted?.call(claim);
     } else {
+      onClaimPersisted?.call(claim);
       _addNotification(
         claim.claimantId,
         'Klaim disetujui',
         'Pemilik menyetujui klaim ${found!.nameItem}.',
         currentTime,
+        matchId: claim.matchId,
       );
     }
   }
@@ -389,7 +551,12 @@ class MatchingService {
     final found = _foundItem(claim.foundItemId);
     if (found != null) _restoreFoundStatusIfNoOpenClaims(found);
     final match = matchById(claim.matchId);
-    if (match != null) match.status = MatchStatus.viewed;
+    if (match != null) {
+      match.status = MatchStatus.viewed;
+      _persistedMatchStates[match.id] = MatchStatus.viewed;
+      onMatchStatePersisted?.call(match.id, MatchStatus.viewed);
+    }
+    onClaimPersisted?.call(claim);
   }
 
   void confirmResolution({
@@ -420,19 +587,104 @@ class MatchingService {
     if (claim.claimantConfirmedResolution && claim.ownerConfirmedResolution) {
       found.status = ReportStatus.resolved;
       lost.status = ReportStatus.resolved;
+      onItemStatusChanged?.call(found);
+      onItemStatusChanged?.call(lost);
       _addNotification(
         claim.claimantId,
         'Laporan selesai',
         '${found.nameItem} telah dikonfirmasi diterima oleh kedua pihak.',
         now ?? DateTime.now(),
+        matchId: claim.matchId,
       );
       _addNotification(
         found.ownerId,
         'Laporan selesai',
         '${found.nameItem} telah dikonfirmasi diterima oleh kedua pihak.',
         now ?? DateTime.now(),
+        matchId: claim.matchId,
       );
     }
+    onClaimPersisted?.call(claim);
+  }
+
+  /// Membatalkan persetujuan klaim jika penemu merasa tertipu sebelum serah
+  /// terima selesai (`resolved`). Laporan dikembalikan ke `active` agar pemilik
+  /// asli lain tetap dapat mengajukan klaim, sementara riwayat chat tetap
+  /// tersimpan permanen sebagai bukti pelaporan.
+  UserAbuseReport revokeApprovedClaim({
+    required String claimId,
+    required String ownerId,
+    required String reason,
+    DateTime? now,
+  }) {
+    final claim = claimById(claimId);
+    if (claim == null) throw StateError('Klaim tidak ditemukan.');
+    final found = _foundItem(claim.foundItemId);
+    if (found == null || found.ownerId != ownerId) {
+      throw StateError(
+        'Hanya penemu barang yang dapat membatalkan persetujuan klaim.',
+      );
+    }
+    if (claim.status != ClaimStatus.approved) {
+      throw StateError('Hanya klaim yang disetujui yang dapat dibatalkan.');
+    }
+    if (found.status == ReportStatus.resolved) {
+      throw StateError('Laporan sudah selesai diserahkan dan tidak dapat dibuka ulang.');
+    }
+    final cleanReason = reason.trim();
+    if (cleanReason.isEmpty) {
+      throw StateError('Alasan pembatalan persetujuan wajib diisi.');
+    }
+
+    final currentTime = now ?? DateTime.now();
+    claim.status = ClaimStatus.rejected;
+    claim.decidedAt = currentTime;
+    onClaimPersisted?.call(claim);
+
+    final match = matchById(claim.matchId);
+    if (match != null) {
+      match.status = MatchStatus.viewed;
+      _persistedMatchStates[match.id] = MatchStatus.viewed;
+      onMatchStatePersisted?.call(match.id, MatchStatus.viewed);
+    }
+
+    final recentRejections = claims.where(
+      (entry) =>
+          entry.claimantId == claim.claimantId &&
+          entry.status == ClaimStatus.rejected &&
+          entry.decidedAt != null &&
+          !entry.decidedAt!.isBefore(
+            currentTime.subtract(const Duration(days: 7)),
+          ),
+    );
+    if (recentRejections.length >= 3) {
+      _suspendedUntil[claim.claimantId] = currentTime.add(claimSuspension);
+    }
+
+    _restoreFoundStatusIfNoOpenClaims(found);
+
+    final abuseReport = UserAbuseReport(
+      id: _id('abuse'),
+      claimId: claimId,
+      reportId: found.id,
+      reporterId: ownerId,
+      reportedUserId: claim.claimantId,
+      reason: AbuseReportReason.fakeClaim,
+      note: 'Persetujuan dibatalkan penemu: $cleanReason',
+      createdAt: currentTime,
+    );
+    abuseReports.insert(0, abuseReport);
+    onAbuseReportPersisted?.call(abuseReport);
+
+    _addNotification(
+      claim.claimantId,
+      'Persetujuan klaim dibatalkan',
+      'Penemu membatalkan persetujuan klaim ${found.nameItem}: $cleanReason',
+      currentTime,
+      matchId: claim.matchId,
+    );
+
+    return abuseReport;
   }
 
   void markNotificationRead(String notificationId) {
@@ -597,6 +849,7 @@ class MatchingService {
         'Potensi kecocokan ${match.score.toStringAsFixed(0)}%',
         'Ada laporan pasangan baru yang mungkin cocok.',
         createdAt,
+        matchId: match.id,
       );
     }
   }
@@ -605,18 +858,19 @@ class MatchingService {
     String? recipientId,
     String title,
     String message,
-    DateTime createdAt,
-  ) {
+    DateTime createdAt, {
+    String? matchId,
+  }) {
     if (recipientId == null || recipientId.isEmpty) return;
-    notifications.add(
-      ModuleNotification(
-        id: _id('notification'),
-        recipientId: recipientId,
-        title: title,
-        message: message,
-        createdAt: createdAt,
-      ),
+    final notice = ModuleNotification(
+      id: _id('notification'),
+      recipientId: recipientId,
+      title: title,
+      message: message,
+      createdAt: createdAt,
     );
+    notifications.add(notice);
+    onNotificationCreated?.call(notice, matchId: matchId);
   }
 
   void _restoreFoundStatusIfNoOpenClaims(Item found) {
@@ -628,6 +882,7 @@ class MatchingService {
     );
     if (!hasOpenClaim && found.status == ReportStatus.inVerification) {
       found.status = ReportStatus.active;
+      onItemStatusChanged?.call(found);
     }
     if (!hasOpenClaim) {
       for (final match in matches.where(
@@ -643,14 +898,13 @@ class MatchingService {
         });
         if (lost?.status == ReportStatus.inVerification && !hasOtherOpenClaim) {
           lost!.status = ReportStatus.active;
+          onItemStatusChanged?.call(lost);
         }
       }
     }
   }
 
   String _id(String prefix) => '$prefix-${++_nextId}';
-  String? _optional(String? value) =>
-      value == null || value.trim().isEmpty ? null : value.trim();
 
   String _dateLabel(DateTime value) =>
       '${value.day.toString().padLeft(2, '0')}/'

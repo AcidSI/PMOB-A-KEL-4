@@ -8,11 +8,8 @@ class Claim {
   final String answers;
   final String reason;
   final String evidence;
-  final String? claimantWhatsapp;
-  final bool claimantSharesContact;
   final DateTime createdAt;
   ClaimStatus status;
-  bool ownerSharesContact;
   bool claimantConfirmedResolution;
   bool ownerConfirmedResolution;
   DateTime? decidedAt;
@@ -25,17 +22,16 @@ class Claim {
     required this.answers,
     required this.reason,
     required this.evidence,
-    required this.claimantWhatsapp,
-    required this.claimantSharesContact,
     required this.createdAt,
     this.status = ClaimStatus.pending,
-    this.ownerSharesContact = false,
     this.claimantConfirmedResolution = false,
     this.ownerConfirmedResolution = false,
     this.decidedAt,
   });
 }
 
+/// Satu pesan percakapan serah terima pada klaim yang telah diverifikasi.
+/// Bersifat append-only (tidak dapat diubah atau dihapus).
 class ClaimComment {
   final String id;
   final String claimId;
@@ -48,6 +44,39 @@ class ClaimComment {
     required this.claimId,
     required this.senderId,
     required this.message,
+    required this.createdAt,
+  });
+}
+
+enum AbuseReportReason {
+  extortion('Indikasi pemerasan / meminta uang tebusan'),
+  intimidation('Intimidasi, ancaman, atau pelecehan'),
+  fakeClaim('Klaim atau bukti kepemilikan palsu'),
+  other('Pelanggaran aturan kampus lainnya');
+
+  const AbuseReportReason(this.label);
+  final String label;
+}
+
+/// Laporan pelanggaran pengguna (pemerasan/penyalahgunaan) pada klaim.
+class UserAbuseReport {
+  final String id;
+  final String claimId;
+  final String reportId;
+  final String reporterId;
+  final String reportedUserId;
+  final AbuseReportReason reason;
+  final String note;
+  final DateTime createdAt;
+
+  const UserAbuseReport({
+    required this.id,
+    required this.claimId,
+    required this.reportId,
+    required this.reporterId,
+    required this.reportedUserId,
+    required this.reason,
+    required this.note,
     required this.createdAt,
   });
 }

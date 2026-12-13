@@ -108,15 +108,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
     final result = await showProfileEditSheet(
       context,
       initialName: AppSession.displayName,
-      initialWhatsapp: account.whatsapp ?? '',
     );
     if (!mounted || result == null) return;
     try {
       final updated = await _auth.updateProfile(
         account.id,
         fullName: result.name,
-        whatsapp: result.whatsapp.isEmpty ? null : result.whatsapp,
-        clearWhatsapp: result.whatsapp.isEmpty,
       );
       if (!mounted) return;
       setState(() => AppSession.update(updated));
@@ -229,6 +226,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
       AppRoutes.matches,
       arguments: _matchingService,
     );
+    _refresh();
+  }
+
+  Future<void> _openChatHistory() async {
+    await Navigator.pushNamed<void>(context, AppRoutes.chatHistory);
     _refresh();
   }
 
@@ -375,17 +377,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
         : campusId == null
         ? account.role.label
         : '${account.role.label} · ${account.role.idLabel} $campusId';
-    final whatsapp = account?.whatsapp;
     return ProfileIdentityCard(
       initials: AppSession.initials,
       name: AppSession.displayName,
       email: AppSession.email,
-      campusLabel: whatsapp == null
-          ? campusLabel
-          : [
-              if (campusLabel != null) campusLabel,
-              'WA ${AuthRules.formatWhatsapp(whatsapp)}',
-            ].join(' · '),
+      campusLabel: campusLabel,
       emailVerified: AppSession.emailVerified,
       onVerify: _verifyEmail,
       onEdit: _editProfile,
@@ -426,6 +422,13 @@ class _ProfileScreenState extends State<ProfileScreen> {
           icon: Icons.link_rounded,
           title: 'Klaim & matching',
           onTap: _openMatching,
+        ),
+        ProfileMenuTile(
+          key: const Key('profile-chat-history'),
+          icon: Icons.chat_bubble_outline_rounded,
+          title: 'Riwayat chat',
+          subtitle: 'Percakapan serah terima & bukti audit',
+          onTap: _openChatHistory,
         ),
       ],
     );

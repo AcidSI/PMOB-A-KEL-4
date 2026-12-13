@@ -1,7 +1,9 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 
-import 'package:find_it/modules/matching_claim/models/claim.dart';
+import 'package:find_it/core/routes/app_routes.dart';
 import 'package:find_it/core/services/app_session.dart';
+import 'package:find_it/modules/matching_claim/models/claim.dart';
+import 'package:find_it/modules/matching_claim/screens/chat_screen.dart';
 import 'package:find_it/modules/matching_claim/services/matching_service.dart';
 
 class ClaimSubmissionScreen extends StatefulWidget {
@@ -23,8 +25,6 @@ class _ClaimSubmissionScreenState extends State<ClaimSubmissionScreen> {
   final _answersController = TextEditingController();
   final _reasonController = TextEditingController();
   final _evidenceController = TextEditingController();
-  final _whatsappController = TextEditingController();
-  bool _shareContact = false;
   String? _errorMessage;
 
   @override
@@ -32,7 +32,6 @@ class _ClaimSubmissionScreenState extends State<ClaimSubmissionScreen> {
     _answersController.dispose();
     _reasonController.dispose();
     _evidenceController.dispose();
-    _whatsappController.dispose();
     super.dispose();
   }
 
@@ -46,8 +45,6 @@ class _ClaimSubmissionScreenState extends State<ClaimSubmissionScreen> {
         answers: _answersController.text,
         reason: _reasonController.text,
         evidence: _evidenceController.text,
-        claimantWhatsapp: _whatsappController.text,
-        claimantSharesContact: _shareContact,
       );
       Navigator.pop(context);
     } on StateError catch (error) {
@@ -81,9 +78,10 @@ class _ClaimSubmissionScreenState extends State<ClaimSubmissionScreen> {
                   const SizedBox(height: 16),
                   const _NoticeCard(
                     text:
-                        'Jangan menuliskan nomor identitas atau data sensitif. '
-                        'Jawaban dan bukti menjadi jejak verifikasi dan tidak '
-                        'dapat diedit atau dihapus setelah dikirim.',
+                        'Jangan menuliskan nomor telepon, nomor identitas, atau '
+                        'data sensitif. Jawaban dan bukti menjadi jejak '
+                        'verifikasi permanen. Setelah klaim disetujui penemu, '
+                        'chat resmi di dalam aplikasi akan terbuka otomatis.',
                   ),
                   const SizedBox(height: 18),
                   const Text(
@@ -102,7 +100,8 @@ class _ClaimSubmissionScreenState extends State<ClaimSubmissionScreen> {
                         ? 'Jawaban detail pembeda wajib diisi'
                         : null,
                     decoration: const InputDecoration(
-                      hintText: 'Jelaskan ciri khusus yang tidak tercantum di laporan',
+                      hintText:
+                          'Jelaskan ciri khusus yang tidak tercantum di laporan',
                       border: OutlineInputBorder(),
                     ),
                   ),
@@ -141,27 +140,6 @@ class _ClaimSubmissionScreenState extends State<ClaimSubmissionScreen> {
                       border: OutlineInputBorder(),
                     ),
                   ),
-                  const SizedBox(height: 14),
-                  TextFormField(
-                    key: const Key('claim-whatsapp'),
-                    controller: _whatsappController,
-                    keyboardType: TextInputType.phone,
-                    decoration: const InputDecoration(
-                      labelText: 'WhatsApp (opsional)',
-                      helperText: 'Hanya dibuka jika klaim disetujui dan kedua pihak setuju.',
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  CheckboxListTile(
-                    contentPadding: EdgeInsets.zero,
-                    value: _shareContact,
-                    onChanged: (value) =>
-                        setState(() => _shareContact = value ?? false),
-                    title: const Text(
-                      'Saya setuju membagikan nomor setelah disetujui',
-                    ),
-                    controlAffinity: ListTileControlAffinity.leading,
-                  ),
                   if (_errorMessage != null) ...[
                     const SizedBox(height: 8),
                     Text(
@@ -172,7 +150,7 @@ class _ClaimSubmissionScreenState extends State<ClaimSubmissionScreen> {
                       ),
                     ),
                   ],
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 18),
                   FilledButton(
                     key: const Key('submit-claim'),
                     onPressed: _submit,
@@ -200,15 +178,7 @@ class ClaimReviewScreen extends StatefulWidget {
 }
 
 class _ClaimReviewScreenState extends State<ClaimReviewScreen> {
-  final _commentController = TextEditingController();
-  bool _ownerSharesContact = false;
   String? _errorMessage;
-
-  @override
-  void dispose() {
-    _commentController.dispose();
-    super.dispose();
-  }
 
   void _decide(bool approve) {
     try {
@@ -216,22 +186,7 @@ class _ClaimReviewScreenState extends State<ClaimReviewScreen> {
         claimId: widget.claimId,
         ownerId: AppSession.userId ?? '',
         approve: approve,
-        ownerSharesContact: _ownerSharesContact,
       );
-      setState(() => _errorMessage = null);
-    } on StateError catch (error) {
-      setState(() => _errorMessage = error.message);
-    }
-  }
-
-  void _sendComment() {
-    try {
-      widget.service.addComment(
-        claimId: widget.claimId,
-        senderId: AppSession.userId ?? '',
-        message: _commentController.text,
-      );
-      _commentController.clear();
       setState(() => _errorMessage = null);
     } on StateError catch (error) {
       setState(() => _errorMessage = error.message);
@@ -262,6 +217,76 @@ class _ClaimReviewScreenState extends State<ClaimReviewScreen> {
     }
   }
 
+  Future<void> _openChat(Claim claim) async {
+    await Navigator.pushNamed<void>(
+      context,
+      AppRoutes.chat,
+      arguments: (service: widget.service, claimId: claim.id),
+    );
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _revokeApproval(Claim claim) async {
+    final controller = TextEditingController();
+    final reason = await showDialog<String>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Batalkan Persetujuan Klaim?'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const Text(
+              'Gunakan opsi ini jika pengklaim terindikasi menipu atau '
+              'memeras. Laporan barang temuan akan dibuka kembali untuk '
+              'pemilik asli lain, dan riwayat chat tetap tersimpan permanen '
+              'sebagai bukti pelaporan.',
+              style: TextStyle(fontSize: 13),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              key: const Key('revoke-reason-input'),
+              controller: controller,
+              minLines: 2,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: 'Alasan pembatalan',
+                hintText: 'mis. Pengklaim tidak bisa menunjukkan bukti asli',
+                border: OutlineInputBorder(),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Kembali'),
+          ),
+          FilledButton(
+            key: const Key('confirm-revoke-approval'),
+            style: FilledButton.styleFrom(
+              backgroundColor: const Color(0xFFB91C1C),
+            ),
+            onPressed: () => Navigator.pop(dialogContext, controller.text),
+            child: const Text('Batalkan & Buka Ulang'),
+          ),
+        ],
+      ),
+    );
+    controller.dispose();
+    if (reason == null || !mounted) return;
+    try {
+      widget.service.revokeApprovedClaim(
+        claimId: claim.id,
+        ownerId: AppSession.userId ?? '',
+        reason: reason,
+      );
+      setState(() => _errorMessage = null);
+    } on StateError catch (error) {
+      setState(() => _errorMessage = error.message);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final claim = widget.service.claimById(widget.claimId);
@@ -283,16 +308,27 @@ class _ClaimReviewScreenState extends State<ClaimReviewScreen> {
     final userId = AppSession.userId ?? '';
     final isOwner = userId == found.ownerId;
     final isClaimant = userId == claim.claimantId;
-    final canDiscuss = isOwner || isClaimant;
-    final contactReleased =
-        claim.status == ClaimStatus.approved &&
-        claim.ownerSharesContact &&
-        claim.claimantSharesContact;
+    final isParticipant = isOwner || isClaimant;
     final bothConfirmed =
         claim.claimantConfirmedResolution && claim.ownerConfirmedResolution;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Verifikasi Klaim')),
+      appBar: AppBar(
+        title: const Text('Verifikasi Klaim'),
+        actions: [
+          if (isParticipant)
+            IconButton(
+              key: const Key('claim-report-user'),
+              tooltip: 'Laporkan pengguna',
+              icon: const Icon(Icons.flag_outlined),
+              onPressed: () => showReportUserAbuseSheet(
+                context,
+                service: widget.service,
+                claimId: claim.id,
+              ),
+            ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.all(18),
         children: [
@@ -300,9 +336,22 @@ class _ClaimReviewScreenState extends State<ClaimReviewScreen> {
           const SizedBox(height: 4),
           Text('Pasangan laporan hilang: ${lost.nameItem}'),
           const SizedBox(height: 10),
-          Chip(label: Text(_statusLabel(claim.status))),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Chip(label: Text(_statusLabel(claim.status))),
+          ),
+          const SizedBox(height: 8),
+          AntiExtortionBanner(
+            onReportTap: isParticipant
+                ? () => showReportUserAbuseSheet(
+                    context,
+                    service: widget.service,
+                    claimId: claim.id,
+                  )
+                : null,
+          ),
           if (claim.status == ClaimStatus.pending && isOwner) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             const _NoticeCard(
               text:
                   'Detail pembeda tersimpan privat dan hanya ditampilkan '
@@ -331,25 +380,24 @@ class _ClaimReviewScreenState extends State<ClaimReviewScreen> {
                 ? 'Tidak ada bukti tambahan'
                 : claim.evidence,
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           const _NoticeCard(
             text:
                 'Temui pihak lain di area kampus yang ramai. Untuk HP, dompet, '
-                'dan dokumen, pertimbangkan penitipan di pos keamanan agar '
-                'petugas dapat membantu verifikasi identitas.',
+                'dan dokumen, utamakan serah terima melalui Pos Keamanan / TU '
+                'agar petugas dapat membantu verifikasi identitas.',
           ),
-          if (claim.status == ClaimStatus.pending && isOwner) ...[
-            const SizedBox(height: 12),
-            CheckboxListTile(
-              contentPadding: EdgeInsets.zero,
-              value: _ownerSharesContact,
-              onChanged: (value) =>
-                  setState(() => _ownerSharesContact = value ?? false),
-              title: const Text(
-                'Saya setuju membagikan WhatsApp setelah disetujui',
-              ),
-              controlAffinity: ListTileControlAffinity.leading,
+          if (claim.status == ClaimStatus.pending) ...[
+            const SizedBox(height: 10),
+            const _NoticeCard(
+              text:
+                  'Chat serah terima di dalam aplikasi masih terkunci dan '
+                  'baru terbuka setelah penemu menyetujui verifikasi klaim ini '
+                  '(tanpa pertukaran nomor pribadi/WhatsApp).',
             ),
+          ],
+          if (claim.status == ClaimStatus.pending && isOwner) ...[
+            const SizedBox(height: 14),
             Row(
               children: [
                 Expanded(
@@ -368,21 +416,79 @@ class _ClaimReviewScreenState extends State<ClaimReviewScreen> {
               ],
             ),
           ],
-          if (claim.status == ClaimStatus.pending && isClaimant)
+          if (claim.status == ClaimStatus.pending && isClaimant) ...[
+            const SizedBox(height: 12),
             OutlinedButton(
               onPressed: () => _cancelClaim(claim),
               child: const Text('Batalkan klaim'),
             ),
+          ],
           if (claim.status == ClaimStatus.approved) ...[
-            const SizedBox(height: 12),
-            _ContactPanel(
-              showContacts: contactReleased,
-              ownerWhatsapp: found.whatsapp,
-              claimantWhatsapp: claim.claimantWhatsapp,
-              ownerAgreed: claim.ownerSharesContact,
-              claimantAgreed: claim.claimantSharesContact,
+            const SizedBox(height: 14),
+            ValueListenableBuilder<int>(
+              valueListenable: widget.service.chatChanges,
+              builder: (context, _, _) {
+                final count = widget.service.commentsFor(claim.id).length;
+                return Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFECFDF5),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: const Color(0xFF6EE7B7)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      const Row(
+                        children: [
+                          Icon(
+                            Icons.verified_user_outlined,
+                            color: Color(0xFF0A5934),
+                            size: 20,
+                          ),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Klaim Disetujui · Chat Serah Terima Aktif',
+                              style: TextStyle(
+                                fontWeight: FontWeight.w700,
+                                color: Color(0xFF064E3B),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        count == 0
+                            ? 'Koordinasikan lokasi & waktu serah terima melalui '
+                                  'chat resmi di dalam aplikasi. Riwayat pesan '
+                                  'tidak dapat dihapus.'
+                            : '$count pesan tercatat permanen di ruang chat.',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: Color(0xFF065F46),
+                        ),
+                      ),
+                      if (isParticipant) ...[
+                        const SizedBox(height: 10),
+                        FilledButton.icon(
+                          key: const Key('open-verified-chat'),
+                          onPressed: () => _openChat(claim),
+                          icon: const Icon(Icons.chat_bubble_outline_rounded),
+                          label: Text(
+                            count == 0
+                                ? 'Buka Chat Serah Terima'
+                                : 'Buka Chat Serah Terima ($count)',
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                );
+              },
             ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 14),
             Text(
               bothConfirmed
                   ? 'Serah terima telah dikonfirmasi kedua pihak. Laporan selesai.'
@@ -397,10 +503,35 @@ class _ClaimReviewScreenState extends State<ClaimReviewScreen> {
                 icon: const Icon(Icons.check_circle_outline),
                 label: const Text('Konfirmasi barang diserahkan'),
               ),
+            const SizedBox(height: 6),
             Text(
               'Konfirmasi pengklaim: '
-              '${claim.claimantConfirmedResolution ? 'Ya' : 'Belum'} Â· '
+              '${claim.claimantConfirmedResolution ? 'Ya' : 'Belum'} · '
               'pemilik: ${claim.ownerConfirmedResolution ? 'Ya' : 'Belum'}',
+            ),
+            if (isOwner && !bothConfirmed) ...[
+              const SizedBox(height: 12),
+              OutlinedButton.icon(
+                key: const Key('revoke-approved-claim'),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFFB91C1C),
+                  side: const BorderSide(color: Color(0xFFB91C1C)),
+                ),
+                onPressed: () => _revokeApproval(claim),
+                icon: const Icon(Icons.gpp_maybe_outlined),
+                label: const Text('Batalkan persetujuan (indikasi penipuan)'),
+              ),
+            ],
+          ],
+          if (claim.status == ClaimStatus.rejected &&
+              isParticipant &&
+              widget.service.commentsFor(claim.id).isNotEmpty) ...[
+            const SizedBox(height: 12),
+            OutlinedButton.icon(
+              key: const Key('open-audit-chat'),
+              onPressed: () => _openChat(claim),
+              icon: const Icon(Icons.history_edu_outlined),
+              label: const Text('Lihat Arsip Riwayat Chat (Bukti Audit)'),
             ),
           ],
           if (_errorMessage != null) ...[
@@ -408,53 +539,6 @@ class _ClaimReviewScreenState extends State<ClaimReviewScreen> {
             Text(
               _errorMessage!,
               style: TextStyle(color: Theme.of(context).colorScheme.error),
-            ),
-          ],
-          const Divider(height: 30),
-          Text(
-            'Komentar verifikasi',
-            style: Theme.of(context).textTheme.titleMedium,
-          ),
-          const SizedBox(height: 8),
-          if (widget.service.commentsFor(claim.id).isEmpty)
-            const Text('Belum ada komentar.')
-          else
-            for (final comment in widget.service.commentsFor(claim.id))
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                leading: const CircleAvatar(
-                  child: Icon(Icons.person_outline, size: 18),
-                ),
-                title: Text(
-                  comment.senderId == claim.claimantId
-                      ? 'Pengklaim'
-                      : 'Pemilik laporan',
-                ),
-                subtitle: Text(comment.message),
-              ),
-          if (canDiscuss &&
-              claim.status != ClaimStatus.rejected &&
-              claim.status != ClaimStatus.cancelled) ...[
-            const SizedBox(height: 8),
-            TextField(
-              key: const Key('claim-comment'),
-              controller: _commentController,
-              minLines: 1,
-              maxLines: 3,
-              decoration: InputDecoration(
-                hintText: 'Tulis pertanyaan atau kesepakatan titik temu',
-                suffixIcon: IconButton(
-                  tooltip: 'Kirim komentar',
-                  onPressed: _sendComment,
-                  icon: const Icon(Icons.send),
-                ),
-                border: const OutlineInputBorder(),
-              ),
-            ),
-            const SizedBox(height: 5),
-            const Text(
-              'Komentar tidak dapat diedit atau dihapus setelah dikirim.',
-              style: TextStyle(fontSize: 11, color: Colors.black54),
             ),
           ],
         ],
@@ -483,71 +567,28 @@ class _DataSection extends StatelessWidget {
   );
 }
 
-class _ContactPanel extends StatelessWidget {
-  final bool showContacts;
-  final String? ownerWhatsapp;
-  final String? claimantWhatsapp;
-  final bool ownerAgreed;
-  final bool claimantAgreed;
-
-  const _ContactPanel({
-    required this.showContacts,
-    required this.ownerWhatsapp,
-    required this.claimantWhatsapp,
-    required this.ownerAgreed,
-    required this.claimantAgreed,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    if (!ownerAgreed || !claimantAgreed) {
-      return _NoticeCard(
-        text:
-            'Nomor WhatsApp belum dibuka karena persetujuan kedua pihak '
-            'belum lengkap (pemilik: ${ownerAgreed ? 'setuju' : 'belum'}, '
-            'pengklaim: ${claimantAgreed ? 'setuju' : 'belum'}).',
-      );
-    }
-    if (!showContacts) {
-      return const _NoticeCard(
-        text: 'Kontak hanya tersedia setelah klaim disetujui.',
-      );
-    }
-    return _NoticeCard(
-      text:
-          'Kontak telah disetujui kedua pihak.\n'
-          'WhatsApp pemilik: ${ownerWhatsapp ?? 'Belum ditambahkan'}\n'
-          'WhatsApp pengklaim: ${claimantWhatsapp ?? 'Belum ditambahkan'}',
-    );
-  }
-}
-
 class _NoticeCard extends StatelessWidget {
   final String text;
 
   const _NoticeCard({required this.text});
 
   @override
-  Widget build(BuildContext context) => Container(
-    padding: const EdgeInsets.all(12),
-    decoration: BoxDecoration(
-      color: const Color(0xFFEAF3EE),
-      borderRadius: BorderRadius.circular(12),
-    ),
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        const Icon(Icons.info_outline, size: 20, color: Color(0xFF045436)),
-        const SizedBox(width: 8),
-        Expanded(child: Text(text, style: const TextStyle(fontSize: 12))),
-      ],
-    ),
+  Widget build(BuildContext context) => Card(
+    elevation: 0,
+    color: Theme.of(context).colorScheme.surfaceContainerHighest,
+    child: Padding(padding: const EdgeInsets.all(12), child: Text(text)),
   );
 }
 
-String _statusLabel(ClaimStatus status) => switch (status) {
-  ClaimStatus.pending => 'Menunggu keputusan pemilik',
-  ClaimStatus.approved => 'Disetujui Â· serah terima',
-  ClaimStatus.rejected => 'Ditolak',
-  ClaimStatus.cancelled => 'Dibatalkan',
-};
+String _statusLabel(ClaimStatus status) {
+  switch (status) {
+    case ClaimStatus.pending:
+      return 'Status: Menunggu verifikasi';
+    case ClaimStatus.approved:
+      return 'Status: Disetujui';
+    case ClaimStatus.rejected:
+      return 'Status: Ditolak';
+    case ClaimStatus.cancelled:
+      return 'Status: Dibatalkan';
+  }
+}

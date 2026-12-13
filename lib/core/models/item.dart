@@ -52,7 +52,6 @@ class Item {
 
   /// Detail pembeda rahasia. Hanya untuk verifikasi klaim (Modul 3).
   final List<String> verificationDetails;
-  final String? whatsapp;
   final double? latitude;
   final double? longitude;
 
@@ -105,7 +104,6 @@ class Item {
     this.category2,
     this.ownerId,
     this.verificationDetails = const [],
-    this.whatsapp,
     this.latitude,
     this.longitude,
     this.isLocationApproximate = false,
@@ -194,8 +192,6 @@ class Item {
     String? brand,
     bool clearBrand = false,
     List<String>? verificationDetails,
-    String? whatsapp,
-    bool clearWhatsapp = false,
     double? latitude,
     double? longitude,
     bool? isLocationApproximate,
@@ -234,7 +230,6 @@ class Item {
       iconCategory: iconCategory,
       ownerId: ownerId,
       verificationDetails: verificationDetails ?? this.verificationDetails,
-      whatsapp: clearWhatsapp ? null : (whatsapp ?? this.whatsapp),
       latitude: latitude ?? this.latitude,
       longitude: longitude ?? this.longitude,
       isLocationApproximate:

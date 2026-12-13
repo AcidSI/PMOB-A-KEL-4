@@ -31,6 +31,7 @@ class AppRoutes {
   static const String editReport = '/laporan/ubah';
   static const String myReports = '/laporan/saya';
   static const String chat = '/chat';
+  static const String chatHistory = '/chat/riwayat';
   static const String matches = '/matching';
   static const String register = '/register';
   static const String mapDiscovery = '/peta-discovery';
@@ -170,11 +171,28 @@ class AppRoutes {
           settings: settings,
         );
       // ----------------------------------------------------------------
+      case chatHistory:
+        return MaterialPageRoute<void>(
+          builder: (_) => const ChatHistoryScreen(),
+          settings: settings,
+        );
       case chat:
         final arguments = settings.arguments;
-        if (arguments is Item) {
+        if (arguments is String) {
           return MaterialPageRoute<void>(
-            builder: (_) => ChatScreen(item: arguments),
+            builder: (_) => ChatScreen(
+              service: AppData.matchingService,
+              claimId: arguments,
+            ),
+            settings: settings,
+          );
+        }
+        if (arguments is ({MatchingService service, String claimId})) {
+          return MaterialPageRoute<void>(
+            builder: (_) => ChatScreen(
+              service: arguments.service,
+              claimId: arguments.claimId,
+            ),
             settings: settings,
           );
         }

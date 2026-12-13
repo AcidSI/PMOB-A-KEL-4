@@ -1,5 +1,3 @@
-import 'package:find_it/modules/reporting/domain/report_rules.dart';
-
 /// Jenis akun, diturunkan dari domain email kampus.
 enum AccountRole {
   /// Email `@student.unand.ac.id`, identitas NIM.
@@ -62,9 +60,6 @@ class AuthRules {
   /// Jeda minimum antar-pengiriman ulang email verifikasi / reset.
   static const Duration emailResendCooldown = Duration(seconds: 60);
 
-  /// Panjang maksimal input nomor WhatsApp (termasuk +, spasi, tanda -).
-  static const int maxWhatsappInputLength = 18;
-
   /// Kata sandi yang terlalu umum (dibandingkan tanpa huruf besar/kecil).
   static const Set<String> _commonPasswords = {
     '12345678',
@@ -98,30 +93,6 @@ class AuthRules {
   static String normalizeIdentity(String value) {
     final text = value.trim().toLowerCase();
     return text.contains('@') ? text : text.replaceAll(RegExp(r'\s+'), '');
-  }
-
-  /// Nomor WhatsApp ke bentuk baku lokal `08xxxxxxxxxx` (hanya angka).
-  /// Mengembalikan null bila kosong. Panggil setelah lolos validasi.
-  static String? normalizeWhatsapp(String? value) {
-    final text = value?.trim() ?? '';
-    if (text.isEmpty) return null;
-    var digits = text.replaceAll(RegExp(r'\D'), '');
-    if (digits.startsWith('62')) digits = '0${digits.substring(2)}';
-    return digits;
-  }
-
-  /// `08123...` → `628123...` untuk tautan wa.me.
-  static String whatsappToInternational(String local) =>
-      local.startsWith('0') ? '62${local.substring(1)}' : local;
-
-  /// `081234567890` → `0812-3456-7890` untuk ditampilkan.
-  static String formatWhatsapp(String local) {
-    if (local.length < 8) return local;
-    final head = local.substring(0, 4);
-    final rest = local.substring(4);
-    final mid = rest.substring(0, rest.length > 4 ? 4 : rest.length);
-    final tail = rest.length > 4 ? '-${rest.substring(4)}' : '';
-    return '$head-$mid$tail';
   }
 
   // ------------------------------------------------------------- Email
@@ -387,12 +358,6 @@ class AuthRules {
     }
     return PasswordStrength.weak;
   }
-
-  // ---------------------------------------------------------- WhatsApp
-
-  /// Opsional; format sama dengan Modul Pelaporan agar konsisten.
-  static String? validateWhatsapp(String? value) =>
-      ReportRules.validateWhatsapp(value);
 
   // ------------------------------------------------------ Kunci sementara
 

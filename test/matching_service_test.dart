@@ -1,4 +1,4 @@
-﻿import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_test/flutter_test.dart';
 import 'package:find_it/modules/matching_claim/models/claim.dart';
 import 'package:find_it/core/models/item.dart';
 import 'package:find_it/modules/matching_claim/models/match.dart';
@@ -43,7 +43,6 @@ void main() {
           eventDate: foundDate ?? eventDate,
           ownerId: ownerId,
           verificationDetails: const ['Stiker dekat engsel kiri.'],
-          whatsapp: '08123456789',
         ),
       ],
     );
@@ -146,8 +145,6 @@ void main() {
         answers: 'Stiker dekat engsel kiri',
         reason: 'Laptop saya hilang setelah kelas.',
         evidence: '',
-        claimantWhatsapp: null,
-        claimantSharesContact: false,
         now: eventDate,
       ),
       throwsA(isA<StateError>()),
@@ -160,8 +157,6 @@ void main() {
       answers: 'Stiker dekat engsel kiri',
       reason: 'Laptop saya hilang setelah kelas.',
       evidence: 'Bukti pembelian tersedia.',
-      claimantWhatsapp: '08987654321',
-      claimantSharesContact: true,
       now: eventDate,
     );
     expect(claim.status, ClaimStatus.pending);
@@ -175,15 +170,13 @@ void main() {
         answers: 'Jawaban kedua',
         reason: 'Mencoba ulang',
         evidence: '',
-        claimantWhatsapp: null,
-        claimantSharesContact: false,
         now: eventDate,
       ),
       throwsA(isA<StateError>()),
     );
   });
 
-  test('comments, approval, contact consent and two-party resolution work', () {
+  test('verified-only immutable chat, abuse reporting, and resolution work', () {
     final service = serviceWithPair();
     final match = service.visibleMatches.single;
     final claim = service.submitClaim(
@@ -193,23 +186,15 @@ void main() {
       answers: 'Stiker dekat engsel kiri',
       reason: 'Laptop saya hilang.',
       evidence: 'Serial number cocok.',
-      claimantWhatsapp: '08987654321',
-      claimantSharesContact: true,
       now: eventDate,
     );
 
-    final comment = service.addComment(
-      claimId: claim.id,
-      senderId: claimantId,
-      message: 'Saya dapat menunjukkan bukti pembelian.',
-      now: eventDate,
-    );
-    expect(service.commentsFor(claim.id), [comment]);
+    // Chat terkunci sebelum penemu menyetujui verifikasi klaim.
     expect(
       () => service.addComment(
         claimId: claim.id,
-        senderId: 'stranger',
-        message: 'Komentar tidak berwenang',
+        senderId: claimantId,
+        message: 'Pesan sebelum disetujui',
         now: eventDate,
       ),
       throwsA(isA<StateError>()),
@@ -219,11 +204,47 @@ void main() {
       claimId: claim.id,
       ownerId: ownerId,
       approve: true,
-      ownerSharesContact: true,
       now: eventDate,
     );
     expect(claim.status, ClaimStatus.approved);
-    expect(claim.ownerSharesContact, isTrue);
+
+    // Setelah disetujui, chat serah terima terbuka dan tercatat permanen.
+    final comment = service.addComment(
+      claimId: claim.id,
+      senderId: claimantId,
+      message: 'Mari bertemu di Pos Keamanan Gedung FTI pukul 14.00.',
+      now: eventDate,
+    );
+    expect(service.commentsFor(claim.id), [comment]);
+    expect(() => service.comments.clear(), throwsUnsupportedError);
+    expect(
+      () => service.addComment(
+        claimId: claim.id,
+        senderId: 'stranger',
+        message: 'Pesan tidak berwenang',
+        now: eventDate,
+      ),
+      throwsA(isA<StateError>()),
+    );
+
+    // Pelaporan indikasi pemerasan pengguna tercatat & mencegah duplikat.
+    final abuse = service.reportAbuse(
+      claimId: claim.id,
+      reporterId: claimantId,
+      reason: AbuseReportReason.extortion,
+      note: 'Meminta uang tebusan untuk mengembalikan laptop.',
+      now: eventDate,
+    );
+    expect(service.abuseReportsForClaim(claim.id), [abuse]);
+    expect(
+      () => service.reportAbuse(
+        claimId: claim.id,
+        reporterId: claimantId,
+        reason: AbuseReportReason.extortion,
+        now: eventDate,
+      ),
+      throwsA(isA<StateError>()),
+    );
 
     service.confirmResolution(claimId: claim.id, userId: claimantId);
     expect(service.items.first.status, ReportStatus.inVerification);
@@ -244,8 +265,6 @@ void main() {
       answers: 'Stiker dekat engsel kiri',
       reason: 'Laptop saya.',
       evidence: '',
-      claimantWhatsapp: null,
-      claimantSharesContact: false,
     );
     service.cancelClaim(claimId: claim.id, claimantId: claimantId);
     expect(service.items.last.status, ReportStatus.active);
@@ -300,15 +319,12 @@ void main() {
         answers: 'Jawaban',
         reason: 'Klaim $index',
         evidence: '',
-        claimantWhatsapp: null,
-        claimantSharesContact: false,
         now: eventDate,
       );
       service.decideClaim(
         claimId: claim.id,
         ownerId: ownerId,
         approve: false,
-        ownerSharesContact: false,
         now: eventDate.add(Duration(hours: index)),
       );
     }
@@ -321,9 +337,55 @@ void main() {
         answers: 'Jawaban',
         reason: 'Klaim keempat',
         evidence: '',
-        claimantWhatsapp: null,
-        claimantSharesContact: false,
         now: eventDate.add(const Duration(hours: 4)),
+      ),
+      throwsA(isA<StateError>()),
+    );
+  });
+
+  test('finder can revoke approved claim on fraud while preserving chat audit', () {
+    final service = serviceWithPair();
+    final match = service.visibleMatches.single;
+    final claim = service.submitClaim(
+      matchId: match.id,
+      claimantId: claimantId,
+      emailVerified: true,
+      answers: 'Stiker dekat engsel kiri',
+      reason: 'Laptop saya hilang.',
+      evidence: '',
+      now: eventDate,
+    );
+    service.decideClaim(
+      claimId: claim.id,
+      ownerId: ownerId,
+      approve: true,
+      now: eventDate,
+    );
+    service.addComment(
+      claimId: claim.id,
+      senderId: claimantId,
+      message: 'Saya tidak punya foto bukti, tolong serahkan saja.',
+      now: eventDate,
+    );
+
+    final abuse = service.revokeApprovedClaim(
+      claimId: claim.id,
+      ownerId: ownerId,
+      reason: 'Pengklaim tidak mampu menunjukkan bukti asli dan memaksa.',
+      now: eventDate.add(const Duration(hours: 1)),
+    );
+
+    expect(claim.status, ClaimStatus.rejected);
+    expect(service.items.last.status, ReportStatus.active);
+    expect(service.items.first.status, ReportStatus.active);
+    expect(service.commentsFor(claim.id), hasLength(1));
+    expect(abuse.reason, AbuseReportReason.fakeClaim);
+    expect(service.abuseReportsForClaim(claim.id), [abuse]);
+    expect(
+      () => service.addComment(
+        claimId: claim.id,
+        senderId: claimantId,
+        message: 'Pesan setelah dibatalkan',
       ),
       throwsA(isA<StateError>()),
     );

@@ -1,43 +1,34 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 
 import 'package:flutter/services.dart';
 
 import 'package:find_it/modules/auth_profile/domain/auth_rules.dart';
-import 'package:find_it/modules/auth_profile/widgets/auth_components.dart';
 import 'package:find_it/modules/reporting/widgets/report_theme.dart';
 
 /// Lembar bawah & dialog yang dibuka dari halaman Profil.
 
 // ======================================================== Ubah profil
 
-/// Hasil lembar "Ubah profil". `whatsapp` kosong berarti dihapus.
-typedef ProfileEdit = ({String name, String whatsapp});
+/// Hasil lembar "Ubah profil".
+typedef ProfileEdit = ({String name});
 
 Future<ProfileEdit?> showProfileEditSheet(
   BuildContext context, {
   required String initialName,
-  required String initialWhatsapp,
 }) {
   return showModalBottomSheet<ProfileEdit>(
     context: context,
     isScrollControlled: true,
     showDragHandle: true,
     backgroundColor: ReportColors.surface,
-    builder: (_) => _ProfileEditSheet(
-      initialName: initialName,
-      initialWhatsapp: initialWhatsapp,
-    ),
+    builder: (_) => _ProfileEditSheet(initialName: initialName),
   );
 }
 
 class _ProfileEditSheet extends StatefulWidget {
-  const _ProfileEditSheet({
-    required this.initialName,
-    required this.initialWhatsapp,
-  });
+  const _ProfileEditSheet({required this.initialName});
 
   final String initialName;
-  final String initialWhatsapp;
 
   @override
   State<_ProfileEditSheet> createState() => _ProfileEditSheetState();
@@ -46,15 +37,11 @@ class _ProfileEditSheet extends StatefulWidget {
 class _ProfileEditSheetState extends State<_ProfileEditSheet> {
   final _formKey = GlobalKey<FormState>();
   late final _nameController = TextEditingController(text: widget.initialName);
-  late final _whatsappController = TextEditingController(
-    text: widget.initialWhatsapp,
-  );
 
   @override
   void initState() {
     super.initState();
     _nameController.addListener(_onChanged);
-    _whatsappController.addListener(_onChanged);
   }
 
   void _onChanged() => setState(() {});
@@ -62,14 +49,11 @@ class _ProfileEditSheetState extends State<_ProfileEditSheet> {
   /// Tombol Simpan aktif hanya bila ada yang berubah.
   bool get _isDirty =>
       AuthRules.normalizeName(_nameController.text) !=
-          AuthRules.normalizeName(widget.initialName) ||
-      (AuthRules.normalizeWhatsapp(_whatsappController.text) ?? '') !=
-          (AuthRules.normalizeWhatsapp(widget.initialWhatsapp) ?? '');
+      AuthRules.normalizeName(widget.initialName);
 
   @override
   void dispose() {
     _nameController.dispose();
-    _whatsappController.dispose();
     super.dispose();
   }
 
@@ -81,7 +65,6 @@ class _ProfileEditSheetState extends State<_ProfileEditSheet> {
     }
     Navigator.pop<ProfileEdit>(context, (
       name: AuthRules.normalizeName(_nameController.text),
-      whatsapp: _whatsappController.text.trim(),
     ));
   }
 
@@ -111,7 +94,8 @@ class _ProfileEditSheetState extends State<_ProfileEditSheet> {
               key: const Key('profile-edit-name'),
               controller: _nameController,
               textCapitalization: TextCapitalization.words,
-              textInputAction: TextInputAction.next,
+              textInputAction: TextInputAction.done,
+              onFieldSubmitted: (_) => _save(),
               inputFormatters: [
                 LengthLimitingTextInputFormatter(AuthRules.maxNameLength),
               ],
@@ -120,26 +104,6 @@ class _ProfileEditSheetState extends State<_ProfileEditSheet> {
               decoration: reportInputDecoration(
                 prefixIcon: const Icon(Icons.person_outline_rounded, size: 20),
               ).copyWith(labelText: 'Nama lengkap'),
-            ),
-            const SizedBox(height: 14),
-            TextFormField(
-              key: const Key('profile-edit-whatsapp'),
-              controller: _whatsappController,
-              keyboardType: TextInputType.phone,
-              textInputAction: TextInputAction.done,
-              inputFormatters: whatsappInputFormatters,
-              validator: AuthRules.validateWhatsapp,
-              onFieldSubmitted: (_) => _save(),
-              decoration:
-                  reportInputDecoration(
-                    hint: '08xxxxxxxxxx',
-                    prefixIcon: const Icon(Icons.phone_outlined, size: 20),
-                  ).copyWith(
-                    labelText: 'Nomor WhatsApp (opsional)',
-                    helperText:
-                        'Kosongkan untuk menghapus. Hanya dibagikan setelah '
-                        'klaim disetujui kedua pihak.',
-                  ),
             ),
             const SizedBox(height: 20),
             FilledButton(

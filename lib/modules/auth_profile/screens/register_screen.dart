@@ -1,4 +1,4 @@
-﻿import 'package:flutter/material.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'package:find_it/core/data/app_data.dart';
@@ -29,7 +29,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _emailController = TextEditingController();
   final _nameController = TextEditingController();
   final _idController = TextEditingController();
-  final _phoneController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
 
@@ -58,7 +57,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
     _emailController.dispose();
     _nameController.dispose();
     _idController.dispose();
-    _phoneController.dispose();
     _passwordController.dispose();
     _confirmPasswordController.dispose();
     super.dispose();
@@ -69,7 +67,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
         _emailController,
         _nameController,
         _idController,
-        _phoneController,
         _passwordController,
       ].any((c) => c.text.trim().isNotEmpty);
 
@@ -128,7 +125,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
           campusId: _idController.text,
           email: _emailController.text,
           password: _passwordController.text,
-          whatsapp: _phoneController.text,
         ),
       );
       if (!mounted) return;
@@ -398,24 +394,6 @@ class _RegisterScreenState extends State<RegisterScreen> {
               null => 'mis. 2411522019',
             },
             icon: _idFromEmail ? Icons.lock_outline_rounded : Icons.badge_outlined,
-          ),
-        ),
-      ),
-      AuthLabeledField(
-        label: 'Nomor WhatsApp (opsional)',
-        helper: 'Hanya dibagikan setelah klaim disetujui kedua pihak.',
-        child: TextFormField(
-          key: const Key('register-whatsapp'),
-          controller: _phoneController,
-          enabled: !_isLoading,
-          keyboardType: TextInputType.phone,
-          textInputAction: TextInputAction.next,
-          autofillHints: const [AutofillHints.telephoneNumber],
-          inputFormatters: whatsappInputFormatters,
-          validator: AuthRules.validateWhatsapp,
-          decoration: brandInputDecoration(
-            hint: '08xxxxxxxxxx',
-            icon: Icons.phone_outlined,
           ),
         ),
       ),

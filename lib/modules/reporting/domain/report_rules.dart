@@ -285,17 +285,6 @@ class ReportRules {
     return null;
   }
 
-  /// Nomor WhatsApp opsional: 08xx / 628xx / +628xx, 10–15 digit.
-  static String? validateWhatsapp(String? value) {
-    final text = value?.trim() ?? '';
-    if (text.isEmpty) return null;
-    final digits = text.replaceAll(RegExp(r'[\s\-]'), '');
-    if (!RegExp(r'^(\+?62|0)8\d{8,12}$').hasMatch(digits)) {
-      return 'Format nomor WhatsApp tidak valid (contoh: 081234567890)';
-    }
-    return null;
-  }
-
   // ------------------------------------------------------ Status & hak akses
 
   /// FR-R09: field inti (kategori, lokasi, detail pembeda) hanya boleh
@@ -450,7 +439,6 @@ class ReportRules {
     check('merek', before.brand, after.brand);
     check('keberadaan barang', before.keeping, after.keeping);
     check('keterangan penitipan', before.keepingNote, after.keepingNote);
-    check('WhatsApp', before.whatsapp, after.whatsapp);
     check(
       'detail pembeda',
       before.verificationDetails.join('\n'),

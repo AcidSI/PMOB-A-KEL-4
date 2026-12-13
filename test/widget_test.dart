@@ -101,21 +101,7 @@ void main() {
 
     await tester.tap(find.text('Buka klaim'));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.byKey(const Key('claim-comment')),
-      240,
-      scrollable: find.byType(Scrollable).last,
-    );
-    await tester.enterText(
-      find.byKey(const Key('claim-comment')),
-      'Saya dapat menunjukkan bukti pembelian.',
-    );
-    await tester.tap(find.byTooltip('Kirim komentar'));
-    await tester.pumpAndSettle();
-    expect(
-      find.text('Saya dapat menunjukkan bukti pembelian.'),
-      findsOneWidget,
-    );
+    expect(find.byKey(const Key('anti-extortion-banner')), findsOneWidget);
 
     await tester.pageBack();
     await tester.pumpAndSettle();
@@ -132,15 +118,6 @@ void main() {
     await tester.tap(find.text('Laptop ASUS').first);
     await tester.pumpAndSettle();
     expect(find.text('Ada stiker kecil di dekat engsel kiri.'), findsOneWidget);
-    await tester.scrollUntilVisible(
-      find.text('Saya setuju membagikan WhatsApp setelah disetujui'),
-      200,
-      scrollable: find.byType(Scrollable).last,
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.text('Saya setuju membagikan WhatsApp setelah disetujui'),
-    );
     await tester.scrollUntilVisible(
       find.text('Setujui klaim'),
       200,

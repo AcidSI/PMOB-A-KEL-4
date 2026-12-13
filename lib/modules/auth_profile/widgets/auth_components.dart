@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import 'package:find_it/core/widgets/brand/findit_brand.dart';
 import 'package:find_it/modules/auth_profile/domain/auth_rules.dart';
@@ -268,12 +267,6 @@ class AuthNotice extends StatelessWidget {
   }
 }
 
-/// Formatter input nomor WhatsApp: angka, +, spasi, dan tanda hubung.
-final List<TextInputFormatter> whatsappInputFormatters = [
-  FilteringTextInputFormatter.allow(RegExp(r'[\d+\s-]')),
-  LengthLimitingTextInputFormatter(AuthRules.maxWhatsappInputLength),
-];
-
 /// Lembar Kebijakan Privasi; dipakai di Daftar dan Profil.
 Future<void> showPrivacyPolicySheet(BuildContext context) {
   return showProfileInfoSheet(
@@ -297,11 +290,12 @@ Future<void> showPrivacyPolicySheet(BuildContext context) {
             'kapan saja dari halaman Profil.',
       ),
       (
-        icon: Icons.phone_outlined,
-        title: 'Nomor WhatsApp',
+        icon: Icons.chat_outlined,
+        title: 'Chat dalam aplikasi (tanpa nomor pribadi)',
         body:
-            'Opsional dan tidak pernah ditampilkan di laporan. Nomor hanya '
-            'dibagikan setelah klaim disetujui oleh kedua pihak.',
+            'Find!t tidak meminta atau membagikan nomor telepon/WhatsApp. '
+            'Koordinasi serah terima dilakukan melalui chat terverifikasi '
+            'di dalam aplikasi yang tercatat permanen untuk mencegah pemerasan.',
       ),
       (
         icon: Icons.lock_outline_rounded,

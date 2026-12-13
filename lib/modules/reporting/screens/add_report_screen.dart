@@ -1061,12 +1061,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
     final verificationDetails = !widget.isFound || _coreLocked
         ? existingDetails
         : (secret == null ? <String>[] : [secret]);
-    // WhatsApp diambil dari Profil, hanya untuk penemu (dibuka ke pengklaim
-    // setelah klaim disetujui). Pengklaim mengisinya di form klaim.
-    final profileWhatsapp = _optionalValue(AppSession.whatsapp ?? '');
-    final whatsapp = widget.isFound
-        ? (profileWhatsapp ?? widget.editItem?.whatsapp)
-        : widget.editItem?.whatsapp;
     final hasUnverifiedPhoto =
         widget.isFound && _photos.any((p) => p.isUnverified);
     final keepingNote = _keeping == ItemKeeping.atSecurityPost
@@ -1092,8 +1086,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
         brand: _optionalValue(_brandController.text),
         clearBrand: _optionalValue(_brandController.text) == null,
         verificationDetails: verificationDetails,
-        whatsapp: whatsapp,
-        clearWhatsapp: whatsapp == null,
         keeping: _keeping,
         keepingNote: keepingNote,
         clearKeepingNote: keepingNote == null,
@@ -1127,7 +1119,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
       ownerId: userId,
       isOwner: true,
       verificationDetails: verificationDetails,
-      whatsapp: whatsapp,
       latitude: latitude,
       longitude: longitude,
       isLocationApproximate: approximate,
@@ -1487,7 +1478,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
   /// Khusus laporan Ditemukan: ciri yang hanya diketahui pemilik asli,
   /// dipakai penemu untuk menilai jawaban pengklaim.
   Widget _buildSecretCard(bool locked) {
-    final whatsapp = AppSession.whatsapp?.trim() ?? '';
     return ReportSectionCard(
       dark: true,
       icon: Icons.lock_outline,
@@ -1551,14 +1541,10 @@ class _AddReportScreenState extends State<AddReportScreen> {
             ),
           ),
         ),
-        Text(
-          whatsapp.isEmpty
-              ? 'Nomor WhatsApp belum diisi di Profil. Isi di menu Akun agar '
-                    'bisa bertukar kontak setelah klaim disetujui.'
-              : 'WhatsApp dari Profil ($whatsapp) dibagikan hanya setelah '
-                    'klaim disetujui dan kedua pihak setuju.',
-          key: const Key('report-whatsapp-info'),
-          style: const TextStyle(
+        const Text(
+          'Tanpa bertukar nomor telepon/WhatsApp: setelah klaim Anda setujui, '
+          'ruang chat serah terima di dalam aplikasi akan terbuka otomatis.',
+          style: TextStyle(
             fontSize: 12,
             color: ReportColors.onDeepMuted,
           ),

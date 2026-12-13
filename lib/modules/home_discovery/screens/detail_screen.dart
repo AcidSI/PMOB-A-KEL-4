@@ -26,10 +26,10 @@ import 'package:find_it/widgets/detail/photo_viewer_screen.dart';
 /// Susunan: baris atas (kembali, judul, peta) → kotak foto → isi (label, judul, deskripsi, info barang,
 /// pelapor, info rahasia/masa berlaku, aksi pemilik) → aksi utama.
 ///
-/// Aksi utama untuk pengguna lain (bukan pemilik). Chat sengaja tidak ada
-/// di sini: sebelum klaim disetujui, komunikasi lewat komentar klaim, dan
-/// WhatsApp baru dibuka setelah klaim disetujui (mencegah pengklaim
-/// memancing detail pembeda lewat chat).
+/// Aksi utama untuk pengguna lain (bukan pemilik). Chat bebas sengaja tidak
+/// ada di halaman ini: pengguna harus mengajukan klaim lebih dulu, lalu
+/// ruang chat serah terima dalam aplikasi baru terbuka setelah klaim disetujui
+/// penemu (tanpa pertukaran nomor WhatsApp untuk mencegah pemerasan).
 /// - Laporan Ditemukan → Ajukan klaim / Lihat status klaim /
 ///   Laporkan kehilangan (bila belum punya laporan Hilang yang cocok).
 /// - Laporan Hilang → Saya menemukan barang ini (buka form Ditemukan).

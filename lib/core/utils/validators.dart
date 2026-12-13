@@ -1,4 +1,4 @@
-﻿import 'package:find_it/modules/auth_profile/domain/auth_rules.dart';
+import 'package:find_it/modules/auth_profile/domain/auth_rules.dart';
 import 'package:find_it/modules/reporting/domain/report_rules.dart';
 
 class Validators {
@@ -84,18 +84,8 @@ class Validators {
   static String? registerName(String? value) =>
       AuthRules.validateFullName(value, field: 'Nama lengkap');
 
-  /// Nomor WhatsApp opsional (format 08xx / +62 8xx).
-  static String? whatsapp(String? value) => AuthRules.validateWhatsapp(value);
-
-  @Deprecated('Gunakan Validators.whatsapp (WhatsApp bersifat opsional)')
-  static String? noWhatsAppp(String? value) =>
-      requiredField(value, fieldName: 'Nomor WhatsApp');
-
   static String? reportName(String? value) =>
       ReportRules.validateName(value);
-
-  static String? reportWhatsapp(String? value) =>
-      ReportRules.validateWhatsapp(value);
 
   static String? reportSecretDetail(String? value) {
     if ((value?.trim().length ?? 0) > ReportRules.maxSecretDetailLength) {

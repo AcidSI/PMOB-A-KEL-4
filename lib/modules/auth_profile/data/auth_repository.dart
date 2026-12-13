@@ -23,7 +23,7 @@ class AuthException implements Exception {
   final String message;
 
   /// Nama field yang bermasalah: `email`, `campusId`, `password`,
-  /// `currentPassword`, `name`, `whatsapp`. Null = pesan umum.
+  /// `currentPassword`, `name`. Null = pesan umum.
   final String? field;
 
   /// Untuk [AuthErrorCode.locked] dan [AuthErrorCode.cooldown].
@@ -61,7 +61,6 @@ class AuthRepository {
         campusId: demoCampusId,
         role: AccountRole.student,
         fullName: 'Budi Santoso',
-        whatsapp: '081234567890',
         emailVerified: true,
         createdAt: created,
       ),
@@ -101,12 +100,33 @@ class AuthRepository {
   static const demoPassword = 'Findit2026';
 
   final Duration latency;
+  void Function(UserAccount account, String password)? onAccountPersisted;
 
   final Map<String, UserAccount> _accounts = {}; // kunci: email
   final Map<String, String> _passwords = {}; // kunci: email
   final Map<String, int> _failedAttempts = {};
   final Map<String, DateTime> _lockedUntil = {};
   final Map<String, DateTime> _lastEmailSent = {};
+
+  /// Memuat akun yang tersimpan di SQLite lokal ke dalam repositori.
+  void hydrateAccounts(
+    Iterable<({UserAccount account, String password})> records,
+  ) {
+    for (final record in records) {
+      _accounts[record.account.email] = record.account;
+      _passwords[record.account.email] = record.password;
+    }
+  }
+
+  UserAccount? accountByEmail(String email) =>
+      _accounts[AuthRules.normalizeEmail(email)];
+
+  void _persistAccount(UserAccount account) {
+    final password = _passwords[account.email];
+    if (password != null) {
+      onAccountPersisted?.call(account, password);
+    }
+  }
 
   Future<void> _delay() =>
       latency == Duration.zero ? Future.value() : Future.delayed(latency);
@@ -148,7 +168,6 @@ class AuthRepository {
         AuthRules.validateCampusEmail(email) ??
         AuthRules.validateFullName(name) ??
         AuthRules.validateCampusId(campusIdInput, role: role, email: email) ??
-        AuthRules.validateWhatsapp(data.whatsapp) ??
         AuthRules.validateNewPassword(
           data.password,
           email: email,
@@ -182,12 +201,12 @@ class AuthRepository {
       campusId: campusId,
       role: role,
       fullName: name,
-      whatsapp: AuthRules.normalizeWhatsapp(data.whatsapp),
       createdAt: now ?? DateTime.now(),
     );
     _accounts[email] = account;
     _passwords[email] = data.password;
     _lastEmailSent['verify:$email'] = now ?? DateTime.now();
+    _persistAccount(account);
     return account;
   }
 
@@ -287,6 +306,7 @@ class AuthRepository {
     await _delay();
     final account = _requireById(userId).copyWith(emailVerified: true);
     _accounts[account.email] = account;
+    _persistAccount(account);
     return account;
   }
 
@@ -310,8 +330,6 @@ class AuthRepository {
   Future<UserAccount> updateProfile(
     String userId, {
     String? fullName,
-    String? whatsapp,
-    bool clearWhatsapp = false,
     bool? matchAlertsEnabled,
     bool instant = false,
   }) async {
@@ -325,21 +343,12 @@ class AuthRepository {
         field: 'name',
       );
     }
-    final waError = AuthRules.validateWhatsapp(whatsapp);
-    if (waError != null) {
-      throw AuthException(
-        AuthErrorCode.invalidInput,
-        waError,
-        field: 'whatsapp',
-      );
-    }
     final updated = _requireById(userId).copyWith(
       fullName: name,
-      whatsapp: AuthRules.normalizeWhatsapp(whatsapp),
-      clearWhatsapp: clearWhatsapp,
       matchAlertsEnabled: matchAlertsEnabled,
     );
     _accounts[updated.email] = updated;
+    _persistAccount(updated);
     return updated;
   }
 
@@ -358,6 +367,7 @@ class AuthRepository {
       clearAvatar: photo == null,
     );
     _accounts[updated.email] = updated;
+    _persistAccount(updated);
     return updated;
   }
 
@@ -394,5 +404,6 @@ class AuthRepository {
       throw AuthException(AuthErrorCode.invalidInput, error, field: 'password');
     }
     _passwords[account.email] = newPassword;
+    _persistAccount(account);
   }
 }
