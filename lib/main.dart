@@ -4,9 +4,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
 
+import 'package:find_it/core/data/app_data.dart';
 import 'package:find_it/core/routes/app_routes.dart';
 import 'package:find_it/core/widgets/app_snackbar.dart';
 import 'package:find_it/firebase_options.dart';
+import 'package:find_it/services/local_notification_service.dart';
 import 'package:find_it/services/notification_service.dart';
 
 /// Kunci navigator global, dipakai NotificationService untuk berpindah
@@ -15,6 +17,9 @@ final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
 final NotificationService notificationService =
     NotificationService(navigatorKey);
+
+final LocalNotificationService localNotificationService =
+    LocalNotificationService(navigatorKey);
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -34,6 +39,8 @@ Future<void> main() async {
   FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
 
   await notificationService.init();
+  await localNotificationService.init();
+  await AppData.init(localNotifications: localNotificationService);
 
   runApp(const FindItApp());
 }

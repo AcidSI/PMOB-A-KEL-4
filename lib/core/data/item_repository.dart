@@ -17,13 +17,17 @@ class ReportSubmitException implements Exception {
 /// di memori; nanti isi method di bawah diganti panggilan REST API tanpa
 /// mengubah layar. Daftar [items] sengaja dibagi (shared) dengan
 /// `MatchingService` agar Modul 3 selalu melihat data terbaru.
+enum ReportLifecycleAction { created, updated, deleted, closed, extended, restored }
+
 class ItemRepository {
   ItemRepository({
     List<Item>? items,
     this.fetchDelay = const Duration(seconds: 2),
     this.submitDelay = const Duration(milliseconds: 650),
     DateTime Function()? clock,
-  }) : items = items ?? _defaultItems,
+    this.onItemPersisted,
+    this.onReportLifecycle,
+  }) : items = items ?? [..._defaultItems],
        _clock = clock ?? DateTime.now;
 
   static final List<Item> _defaultItems = [
@@ -180,6 +184,20 @@ class ItemRepository {
   final Duration fetchDelay;
   final Duration submitDelay;
   final DateTime Function() _clock;
+  void Function(Item item)? onItemPersisted;
+  void Function(Item item, ReportLifecycleAction action)? onReportLifecycle;
+
+  /// Menggabungkan laporan yang tersimpan di SQLite lokal ke daftar aktif.
+  void hydrateItems(Iterable<Item> persisted) {
+    for (final saved in persisted) {
+      final index = items.indexWhere((existing) => existing.id == saved.id);
+      if (index != -1) {
+        items[index] = saved;
+      } else {
+        items.insert(0, saved);
+      }
+    }
+  }
 
   /// Untuk pengujian: paksa pengiriman berikutnya gagal (simulasi jaringan).
   bool simulateSubmitFailure = false;
@@ -314,6 +332,8 @@ class ItemRepository {
       expiresAt: ReportRules.expiryFrom(now, isFound: item.isFound),
     );
     items.insert(0, stored);
+    onItemPersisted?.call(stored);
+    onReportLifecycle?.call(stored, ReportLifecycleAction.created);
     return stored;
   }
 
@@ -357,6 +377,8 @@ class ItemRepository {
           : [...current.editHistory, ReportEdit(at: now, fields: changed)],
     );
     items[index] = stored;
+    onItemPersisted?.call(stored);
+    onReportLifecycle?.call(stored, ReportLifecycleAction.updated);
     return stored;
   }
 
@@ -383,6 +405,8 @@ class ItemRepository {
     );
     items[index] = restored;
     changes.value++;
+    onItemPersisted?.call(restored);
+    onReportLifecycle?.call(restored, ReportLifecycleAction.restored);
     return restored;
   }
 
@@ -400,10 +424,13 @@ class ItemRepository {
     }
     // copyWith, bukan mengubah objek lama, agar setiap perubahan status
     // menghasilkan objek baru yang mudah disimpan/disinkronkan nanti.
-    items[index] = current.copyWith(
+    final deleted = current.copyWith(
       status: ReportStatus.removed,
       updatedAt: _clock(),
     );
+    items[index] = deleted;
+    onItemPersisted?.call(deleted);
+    onReportLifecycle?.call(deleted, ReportLifecycleAction.deleted);
   }
 
   /// Pemilik menutup laporan, mis. barang sudah ketemu sendiri.
@@ -419,6 +446,8 @@ class ItemRepository {
       updatedAt: _clock(),
     );
     items[index] = closed;
+    onItemPersisted?.call(closed);
+    onReportLifecycle?.call(closed, ReportLifecycleAction.closed);
     return closed;
   }
 
@@ -436,6 +465,8 @@ class ItemRepository {
       updatedAt: now,
     );
     items[index] = extended;
+    onItemPersisted?.call(extended);
+    onReportLifecycle?.call(extended, ReportLifecycleAction.extended);
     return extended;
   }
 

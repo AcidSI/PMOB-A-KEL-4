@@ -1,4 +1,4 @@
-﻿import 'dart:typed_data';
+import 'dart:typed_data';
 
 import 'package:find_it/core/models/item.dart';
 
@@ -64,14 +64,31 @@ class ReportDraft {
 }
 
 class ReportDraftStore {
+  ReportDraftStore({
+    this.onSave,
+    this.onClear,
+  });
+
+  final void Function(ReportDraft draft)? onSave;
+  final void Function(bool isFound)? onClear;
   final Map<bool, ReportDraft> _drafts = {};
+
+  void hydrate(Map<bool, ReportDraft> loaded) {
+    _drafts
+      ..clear()
+      ..addAll(loaded);
+  }
 
   ReportDraft? read({required bool isFound}) => _drafts[isFound];
 
   void save(ReportDraft draft) {
     if (!draft.isMeaningful) return;
     _drafts[draft.isFound] = draft;
+    onSave?.call(draft);
   }
 
-  void clear({required bool isFound}) => _drafts.remove(isFound);
+  void clear({required bool isFound}) {
+    _drafts.remove(isFound);
+    onClear?.call(isFound);
+  }
 }

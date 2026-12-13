@@ -1,19 +1,25 @@
+import 'dart:async';
 import 'dart:typed_data';
 
+import 'package:find_it/core/services/secure_session_storage.dart';
 import 'package:find_it/modules/auth_profile/domain/auth_rules.dart';
 import 'package:find_it/modules/auth_profile/models/user_account.dart';
 
 /// Sesi pengguna yang sedang masuk (disimpan di memori).
 ///
 /// Semua data profil dibaca dari [account]; modul lain cukup memakai
-/// getter di bawah (userId, email, emailVerified, whatsapp, displayName)
+/// getter di bawah (userId, email, emailVerified, displayName)
 /// seperti sebelumnya.
 class AppSession {
   AppSession._();
 
   static UserAccount? _account;
+  static String? _accessToken;
+  static String? _refreshToken;
 
   static UserAccount? get account => _account;
+  static String? get accessToken => _accessToken;
+  static String? get refreshToken => _refreshToken;
   static bool get isSignedIn => _account != null;
 
   static String? get userId => _account?.id;
@@ -24,25 +30,44 @@ class AppSession {
   static String? get campusId => _account?.campusId;
   static AccountRole? get role => _account?.role;
 
-  /// Nomor WhatsApp opsional (`08xxxxxxxxxx`); hanya dibagikan setelah
-  /// klaim disetujui.
-  static String? get whatsapp => _account?.whatsapp;
-
   /// Foto profil; null = tampilkan inisial.
   static Uint8List? get avatar => _account?.avatar;
 
   /// Preferensi notifikasi kecocokan barang (Modul 3).
   static bool get matchAlertsEnabled => _account?.matchAlertsEnabled ?? true;
 
-  /// Mulai sesi setelah berhasil masuk.
-  static void start(UserAccount account) => _account = account;
+  /// Mulai sesi setelah berhasil masuk dan simpan ke `flutter_secure_storage`.
+  static void start(
+    UserAccount account, {
+    String? accessToken,
+    String? refreshToken,
+    bool persist = true,
+  }) {
+    _account = account;
+    _accessToken = accessToken;
+    _refreshToken = refreshToken;
+    if (persist) {
+      unawaited(
+        SecureSessionStorage.instance.saveSession(
+          email: account.email,
+          accessToken: accessToken,
+          refreshToken: refreshToken,
+        ),
+      );
+    }
+  }
 
   /// Ganti data akun di sesi (setelah profil diperbarui).
   static void update(UserAccount account) {
     if (_account?.id == account.id) _account = account;
   }
 
-  static void signOut() => _account = null;
+  static void signOut() {
+    _account = null;
+    _accessToken = null;
+    _refreshToken = null;
+    unawaited(SecureSessionStorage.instance.clearSession());
+  }
 
   /// Kompatibilitas lama (mis. di widget test): masuk tanpa kata sandi.
   @Deprecated('Gunakan AuthRepository.signIn lalu AppSession.start')
