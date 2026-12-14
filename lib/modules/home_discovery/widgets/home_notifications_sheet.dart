@@ -18,6 +18,8 @@ class HomeNotice {
     required this.createdAt,
     required this.isRead,
     this.itemId,
+    this.matchId,
+    this.claimId,
   });
 
   final String id;
@@ -28,6 +30,8 @@ class HomeNotice {
   final bool isRead;
 
   final String? itemId;
+  final String? matchId;
+  final String? claimId;
 }
 
 Future<HomeNotice?> showHomeNotificationsSheet(

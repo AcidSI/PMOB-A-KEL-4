@@ -241,15 +241,76 @@ class _ChatScreenState extends State<ChatScreen> {
   final _scrollController = ScrollController();
   Timer? _pollTimer;
   String? _errorMessage;
+  bool _loadingRemote = false;
 
   @override
   void initState() {
     super.initState();
+    _initSync();
     if (ApiClient.instance.isConfigured) {
-      unawaited(widget.service.syncCommentsFromServer(widget.claimId));
       _pollTimer = Timer.periodic(const Duration(seconds: 5), (_) {
-        unawaited(widget.service.syncCommentsFromServer(widget.claimId));
+        unawaited(_pollUpdates());
       });
+    }
+  }
+
+  Future<void> _initSync() async {
+    if (!ApiClient.instance.isConfigured) return;
+    final missing = widget.service.claimById(widget.claimId) == null;
+    if (missing) setState(() => _loadingRemote = true);
+    try {
+      if (missing) {
+        await AppData.repository.fetchItems(viewerId: AppSession.userId);
+        await widget.service.syncFromServer();
+      } else {
+        await widget.service.syncCommentsFromServer(widget.claimId);
+      }
+    } catch (_) {}
+    if (mounted) setState(() => _loadingRemote = false);
+  }
+
+  Future<void> _pollUpdates() async {
+    await widget.service.syncCommentsFromServer(widget.claimId);
+    await widget.service.syncFromServer();
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _confirmHandover(Claim claim, bool isOwner) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(
+          isOwner
+              ? 'Konfirmasi Barang Diserahkan?'
+              : 'Konfirmasi Barang Diterima?',
+        ),
+        content: Text(
+          isOwner
+              ? 'Pastikan barang benar-benar sudah diserahkan kepada pemilik yang telah diverifikasi. Laporan akan otomatis selesai setelah kedua pihak mengonfirmasi.'
+              : 'Pastikan barang milik Anda sudah benar-benar diterima. Laporan akan otomatis selesai setelah kedua pihak mengonfirmasi.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Belum'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Ya, Konfirmasi'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      widget.service.confirmResolution(
+        claimId: claim.id,
+        userId: AppSession.userId ?? '',
+      );
+      setState(() => _errorMessage = null);
+      AppSnack.success(context, 'Konfirmasi serah terima berhasil dicatat.');
+    } on StateError catch (e) {
+      setState(() => _errorMessage = e.message);
     }
   }
 
@@ -298,24 +359,40 @@ class _ChatScreenState extends State<ChatScreen> {
 
     if (claim == null || found == null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Chat Serah Terima')),
-        body: const Center(child: Text('Data klaim tidak ditemukan.')),
+        appBar: AppBar(
+          backgroundColor: const Color(0xFF0A5934),
+          foregroundColor: Colors.white,
+          title: const Text('Chat Serah Terima'),
+        ),
+        body: Center(
+          child: _loadingRemote
+              ? const CircularProgressIndicator()
+              : const Text('Data klaim tidak ditemukan.'),
+        ),
       );
     }
 
     final currentUserId = AppSession.userId ?? '';
-    final isParticipant =
-        currentUserId == claim.claimantId || currentUserId == found.ownerId;
+    final isOwner = currentUserId == found.ownerId;
+    final isClaimant = currentUserId == claim.claimantId;
+    final isParticipant = isClaimant || isOwner;
     final isApproved = claim.status == ClaimStatus.approved;
     final isRejectedOrCancelled =
         claim.status == ClaimStatus.rejected ||
         claim.status == ClaimStatus.cancelled;
-    final isResolved = found.status == ReportStatus.resolved;
+    final bothConfirmed =
+        claim.claimantConfirmedResolution && claim.ownerConfirmedResolution;
+    final isResolved = found.status == ReportStatus.resolved || bothConfirmed;
     final canViewChat = isApproved || isRejectedOrCancelled;
+    final hasCurrentUserConfirmed = isOwner
+        ? claim.ownerConfirmedResolution
+        : claim.claimantConfirmedResolution;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF1F5F9),
       appBar: AppBar(
+        backgroundColor: const Color(0xFF0A5934),
+        foregroundColor: Colors.white,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -331,6 +408,19 @@ class _ChatScreenState extends State<ChatScreen> {
           ],
         ),
         actions: [
+          if (isParticipant)
+            IconButton(
+              tooltip: 'Detail klaim & verifikasi serah terima',
+              icon: const Icon(Icons.assignment_turned_in_outlined),
+              onPressed: () async {
+                await Navigator.pushNamed<void>(
+                  context,
+                  AppRoutes.claimDetail,
+                  arguments: (service: widget.service, claimId: claim.id),
+                );
+                if (mounted) setState(() {});
+              },
+            ),
           if (isParticipant)
             IconButton(
               key: const Key('chat-report-user'),
@@ -398,6 +488,80 @@ class _ChatScreenState extends State<ChatScreen> {
                     ),
                   ),
                 ),
+                if (isApproved && !isResolved)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 0, 14, 6),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFECFDF5),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFF6EE7B7)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.handshake_outlined,
+                            color: Color(0xFF0A5934),
+                            size: 20,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                const Text(
+                                  'Verifikasi Serah Terima Barang',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: Color(0xFF064E3B),
+                                  ),
+                                ),
+                                Text(
+                                  'Penemu: ${claim.ownerConfirmedResolution ? "Sudah" : "Belum"} · '
+                                  'Pemilik: ${claim.claimantConfirmedResolution ? "Sudah" : "Belum"}',
+                                  style: const TextStyle(
+                                    fontSize: 11.5,
+                                    color: Color(0xFF047857),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          if (!hasCurrentUserConfirmed)
+                            FilledButton(
+                              key: const Key('chat-confirm-handover'),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: const Color(0xFF0A5934),
+                                visualDensity: VisualDensity.compact,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 8,
+                                ),
+                              ),
+                              onPressed: () => _confirmHandover(claim, isOwner),
+                              child: Text(
+                                isOwner ? 'Konfirmasi Serah' : 'Konfirmasi Terima',
+                                style: const TextStyle(fontSize: 11.5),
+                              ),
+                            )
+                          else
+                            const Chip(
+                              label: Text(
+                                'Menunggu Pihak Lain',
+                                style: TextStyle(fontSize: 10.5),
+                              ),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
                 Expanded(
                   child: ValueListenableBuilder<int>(
                     valueListenable: widget.service.chatChanges,
@@ -572,9 +736,17 @@ class _ChatScreenState extends State<ChatScreen> {
                                   key: const Key('chat-message-input'),
                                   controller: _messageController,
                                   minLines: 1,
-                                  maxLines: 3,
-                                  textInputAction: TextInputAction.send,
-                                  onSubmitted: (_) => _sendMessage(),
+                                  maxLines: 6,
+                                  maxLength: 2000,
+                                  keyboardType: TextInputType.multiline,
+                                  textInputAction: TextInputAction.newline,
+                                  buildCounter:
+                                      (
+                                        _, {
+                                        required currentLength,
+                                        required isFocused,
+                                        maxLength,
+                                      }) => null,
                                   decoration: InputDecoration(
                                     hintText:
                                         'Tulis pesan kesepakatan titik temu...',
@@ -584,7 +756,7 @@ class _ChatScreenState extends State<ChatScreen> {
                                       vertical: 11,
                                     ),
                                     border: OutlineInputBorder(
-                                      borderRadius: BorderRadius.circular(24),
+                                      borderRadius: BorderRadius.circular(20),
                                     ),
                                   ),
                                 ),
@@ -617,19 +789,45 @@ class _ChatScreenState extends State<ChatScreen> {
   }
 }
 
-class ChatHistoryScreen extends StatelessWidget {
+class ChatHistoryScreen extends StatefulWidget {
   const ChatHistoryScreen({super.key, this.service});
 
   final MatchingService? service;
 
   @override
+  State<ChatHistoryScreen> createState() => _ChatHistoryScreenState();
+}
+
+class _ChatHistoryScreenState extends State<ChatHistoryScreen> {
+  MatchingService get _matching => widget.service ?? AppData.matchingService;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_sync());
+  }
+
+  Future<void> _sync() async {
+    if (!ApiClient.instance.isConfigured) return;
+    try {
+      await AppData.repository.fetchItems(viewerId: AppSession.userId);
+      await _matching.syncFromServer();
+      if (mounted) setState(() {});
+    } catch (_) {}
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final matching = service ?? AppData.matchingService;
+    final matching = _matching;
     final userId = AppSession.userId ?? '';
 
     return Scaffold(
       backgroundColor: const Color(0xFFF1F5F9),
-      appBar: AppBar(title: const Text('Riwayat Chat')),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF0A5934),
+        foregroundColor: Colors.white,
+        title: const Text('Riwayat Chat & Serah Terima'),
+      ),
       body: ValueListenableBuilder<int>(
         valueListenable: matching.chatChanges,
         builder: (context, _, _) {
@@ -707,12 +905,19 @@ class ChatHistoryScreen extends StatelessWidget {
                 statusLabel = 'Dibatalkan (Bukti Audit)';
                 statusBg = const Color(0xFFFEE2E2);
                 statusFg = const Color(0xFFB91C1C);
-              } else if (found.status == ReportStatus.resolved) {
+              } else if (found.status == ReportStatus.resolved ||
+                  (claim.ownerConfirmedResolution &&
+                      claim.claimantConfirmedResolution)) {
                 statusLabel = 'Selesai (Arsip)';
                 statusBg = const Color(0xFFDCFCE7);
                 statusFg = const Color(0xFF166534);
               } else {
-                statusLabel = 'Chat Aktif';
+                final userDone = isOwner
+                    ? claim.ownerConfirmedResolution
+                    : claim.claimantConfirmedResolution;
+                statusLabel = userDone
+                    ? 'Menunggu Konfirmasi'
+                    : 'Perlu Serah Terima';
                 statusBg = const Color(0xFFE0F2FE);
                 statusFg = const Color(0xFF0369A1);
               }

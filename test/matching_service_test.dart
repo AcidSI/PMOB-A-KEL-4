@@ -387,4 +387,75 @@ void main() {
       throwsA(isA<StateError>()),
     );
   });
+
+  test('claimant gets 2 retry opportunities after rejection on same item', () {
+    final service = serviceWithPair();
+    final match = service.visibleMatches.single;
+
+    expect(service.remainingClaimAttempts('found', claimantId), 3);
+
+    final c1 = service.submitClaim(
+      matchId: match.id,
+      claimantId: claimantId,
+      emailVerified: true,
+      answers: 'Percobaan 1 kurang lengkap',
+      reason: 'Laptop saya',
+      evidence: '',
+      now: eventDate,
+    );
+    service.decideClaim(
+      claimId: c1.id,
+      ownerId: ownerId,
+      approve: false,
+      now: eventDate.add(const Duration(minutes: 10)),
+    );
+    expect(service.remainingClaimAttempts('found', claimantId), 2);
+
+    final c2 = service.submitClaim(
+      matchId: match.id,
+      claimantId: claimantId,
+      emailVerified: true,
+      answers: 'Percobaan 2 masih kurang detail',
+      reason: 'Laptop saya',
+      evidence: '',
+      now: eventDate.add(const Duration(minutes: 20)),
+    );
+    service.decideClaim(
+      claimId: c2.id,
+      ownerId: ownerId,
+      approve: false,
+      now: eventDate.add(const Duration(minutes: 30)),
+    );
+    expect(service.remainingClaimAttempts('found', claimantId), 1);
+
+    final c3 = service.submitClaim(
+      matchId: match.id,
+      claimantId: claimantId,
+      emailVerified: true,
+      answers: 'Percobaan 3 stiker dekat engsel kiri',
+      reason: 'Laptop saya',
+      evidence: '',
+      now: eventDate.add(const Duration(minutes: 40)),
+    );
+    service.decideClaim(
+      claimId: c3.id,
+      ownerId: ownerId,
+      approve: false,
+      now: eventDate.add(const Duration(minutes: 50)),
+    );
+    expect(service.remainingClaimAttempts('found', claimantId), 0);
+
+    expect(
+      () => service.submitClaim(
+        matchId: match.id,
+        claimantId: claimantId,
+        emailVerified: true,
+        answers: 'Percobaan 4 tidak diizinkan',
+        reason: 'Laptop saya',
+        evidence: '',
+        now: eventDate.add(const Duration(minutes: 60)),
+      ),
+      throwsA(isA<StateError>()),
+    );
+  });
 }

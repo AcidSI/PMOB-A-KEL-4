@@ -7,14 +7,27 @@ const UPLOAD_DIR = path.join(__dirname, '..', '..', 'uploads');
 fs.mkdirSync(UPLOAD_DIR, { recursive: true });
 
 const ALLOWED_MIME = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const EXT_TO_MIME = {
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+};
+
+function resolveMime(file) {
+  if (ALLOWED_MIME.has(file.mimetype)) return file.mimetype;
+  const ext = path.extname(file.originalname || '').toLowerCase();
+  return EXT_TO_MIME[ext] || null;
+}
 
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, UPLOAD_DIR),
   filename: (_req, file, cb) => {
+    const mime = resolveMime(file);
     const ext =
-      file.mimetype === 'image/png'
+      mime === 'image/png'
         ? '.png'
-        : file.mimetype === 'image/webp'
+        : mime === 'image/webp'
           ? '.webp'
           : '.jpg';
     cb(null, `${uuidv4()}${ext}`);
@@ -28,9 +41,11 @@ const uploadPhotos = multer({
     files: 3,
   },
   fileFilter: (_req, file, cb) => {
-    if (!ALLOWED_MIME.has(file.mimetype)) {
+    const mime = resolveMime(file);
+    if (!mime) {
       return cb(new Error('Format foto harus JPEG, PNG, atau WEBP.'));
     }
+    file.mimetype = mime;
     return cb(null, true);
   },
 });

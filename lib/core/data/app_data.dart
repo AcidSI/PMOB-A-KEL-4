@@ -95,12 +95,21 @@ class AppData {
     repository.onItemPersisted = (item) {
       unawaited(db.saveReport(item));
     };
+    repository.onAllItemsReplaced = (items) {
+      unawaited(db.replaceAllReports(items));
+    };
 
     matchingService.onClaimPersisted = (claim) {
       unawaited(db.saveClaim(claim));
     };
+    matchingService.onAllClaimsReplaced = (claims) {
+      unawaited(db.replaceAllClaims(claims));
+    };
     matchingService.onCommentPersisted = (comment) {
       unawaited(db.saveComment(comment));
+    };
+    matchingService.onCommentsReplaced = (claimId, comments) {
+      unawaited(db.replaceCommentsForClaim(claimId, comments));
     };
     matchingService.onMatchStatePersisted = (matchId, status) {
       unawaited(db.saveMatchState(matchId, status));
@@ -119,11 +128,17 @@ class AppData {
       repository.onReportLifecycle = (item, action) {
         unawaited(localNotifications.notifyReportLifecycle(item, action));
       };
-      matchingService.onNotificationCreated = (notice, {matchId}) {
-        unawaited(
-          localNotifications.notifyMatchingEvent(notice, matchId: matchId),
-        );
-      };
+      matchingService.onNotificationCreated =
+          (notice, {matchId, claimId, itemId}) {
+            unawaited(
+              localNotifications.notifyMatchingEvent(
+                notice,
+                matchId: matchId,
+                claimId: claimId,
+                itemId: itemId,
+              ),
+            );
+          };
       matchingService.onChatMessageCreated = ({
         required claim,
         required foundItem,

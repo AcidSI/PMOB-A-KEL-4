@@ -41,10 +41,10 @@ function tokenize(text) {
 
 function textSimilarity(a, b) {
   const tokensA = tokenize(
-    `${a.name} ${a.description} ${a.brand || ''} ${a.color_id || ''}`
+    `${a.name} ${a.description} ${a.brand || ''} ${a.color_id || ''} ${a.legacy_color_text || ''}`
   );
   const tokensB = tokenize(
-    `${b.name} ${b.description} ${b.brand || ''} ${b.color_id || ''}`
+    `${b.name} ${b.description} ${b.brand || ''} ${b.color_id || ''} ${b.legacy_color_text || ''}`
   );
   if (tokensA.size === 0 || tokensB.size === 0) return 0;
   let overlap = 0;
@@ -178,7 +178,7 @@ async function refreshMatches() {
               title,
               body,
               data: {
-                type: 'matching',
+                type: 'match_detail',
                 matchId,
                 itemId: found.id,
               },

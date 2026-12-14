@@ -30,11 +30,18 @@ router.get('/', requireAuth, async (req, res, next) => {
 
 router.post('/', requireAuth, async (req, res, next) => {
   try {
-    const { matchId, answers = '', reason = '', evidence = '' } = req.body;
-    if (!matchId || !String(reason).trim()) {
+    const {
+      matchId,
+      foundReportId,
+      lostReportId,
+      answers = '',
+      reason = '',
+      evidence = '',
+    } = req.body;
+    if ((!matchId && !foundReportId) || !String(reason).trim()) {
       return res
         .status(400)
-        .json({ error: 'matchId dan alasan kepemilikan wajib diisi.' });
+        .json({ error: 'matchId atau foundReportId dan alasan kepemilikan wajib diisi.' });
     }
 
     const [susp] = await pool.query(
@@ -49,30 +56,154 @@ router.post('/', requireAuth, async (req, res, next) => {
       });
     }
 
-    const [matchRows] = await pool.query(
-      `SELECT m.*, f.owner_id AS found_owner_id, f.name AS found_name,
-              f.status AS found_status, l.status AS lost_status
-         FROM matches m
-         JOIN reports f ON f.id = m.found_report_id
-         JOIN reports l ON l.id = m.lost_report_id
-        WHERE m.id = ?`,
-      [matchId]
-    );
-    if (matchRows.length === 0) {
+    let match = null;
+    if (matchId) {
+      const [matchRows] = await pool.query(
+        `SELECT m.*, f.owner_id AS found_owner_id, f.name AS found_name,
+                f.status AS found_status, l.status AS lost_status
+           FROM matches m
+           JOIN reports f ON f.id = m.found_report_id
+           JOIN reports l ON l.id = m.lost_report_id
+          WHERE m.id = ?`,
+        [matchId]
+      );
+      if (matchRows.length > 0) match = matchRows[0];
+    }
+
+    if (!match && foundReportId && lostReportId) {
+      const [pairRows] = await pool.query(
+        `SELECT m.*, f.owner_id AS found_owner_id, f.name AS found_name,
+                f.status AS found_status, l.status AS lost_status
+           FROM matches m
+           JOIN reports f ON f.id = m.found_report_id
+           JOIN reports l ON l.id = m.lost_report_id
+          WHERE m.found_report_id = ? AND m.lost_report_id = ?
+          LIMIT 1`,
+        [foundReportId, lostReportId]
+      );
+      if (pairRows.length > 0) match = pairRows[0];
+    }
+
+    if (!match && foundReportId) {
+      const [userMatchRows] = await pool.query(
+        `SELECT m.*, f.owner_id AS found_owner_id, f.name AS found_name,
+                f.status AS found_status, l.status AS lost_status
+           FROM matches m
+           JOIN reports f ON f.id = m.found_report_id
+           JOIN reports l ON l.id = m.lost_report_id
+          WHERE m.found_report_id = ? AND l.owner_id = ?
+          ORDER BY m.created_at DESC
+          LIMIT 1`,
+        [foundReportId, req.user.id]
+      );
+      if (userMatchRows.length > 0) match = userMatchRows[0];
+    }
+
+    if (!match && foundReportId) {
+      const [foundRows] = await pool.query(
+        `SELECT * FROM reports WHERE id = ? AND type = 'found' LIMIT 1`,
+        [foundReportId]
+      );
+      if (foundRows.length === 0) {
+        return res.status(404).json({ error: 'Laporan temuan tidak ditemukan.' });
+      }
+      const found = foundRows[0];
+      if (found.owner_id === req.user.id) {
+        return res
+          .status(400)
+          .json({ error: 'Anda tidak dapat mengklaim laporan milik sendiri.' });
+      }
+      if (found.status !== 'active') {
+        return res
+          .status(400)
+          .json({ error: 'Laporan sudah tidak aktif untuk diklaim.' });
+      }
+
+      const directLostId = `rpt-dc-${uuidv4()}`;
+      await pool.query(
+        `INSERT INTO reports
+          (id, type, origin, source_report_id, owner_id, name, description,
+           category_id, color_id, brand, location_text, landmark_id, latitude,
+           longitude, is_location_approximate, event_start, status, expires_at)
+         VALUES (?, 'lost', 'direct_claim', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+           UTC_TIMESTAMP(), 'active', DATE_ADD(UTC_TIMESTAMP(), INTERVAL 90 DAY))`,
+        [
+          directLostId,
+          found.id,
+          req.user.id,
+          found.name,
+          String(reason).trim().slice(0, 300),
+          found.category_id,
+          found.color_id,
+          found.brand,
+          found.location_text,
+          found.landmark_id,
+          found.latitude,
+          found.longitude,
+          found.is_location_approximate,
+        ]
+      );
+
+      const newMatchId = uuidv4();
+      await pool.query(
+        `INSERT INTO matches
+          (id, lost_report_id, lost_type, found_report_id, found_type,
+           text_score, location_score, time_score, category_multiplier,
+           score, status, algorithm_version)
+         VALUES (?, ?, 'lost', ?, 'found', 100.00, 100.00, 100.00, 1.00,
+           100.00, 'suggested', 'direct-claim')`,
+        [newMatchId, directLostId, found.id]
+      );
+
+      match = {
+        id: newMatchId,
+        lost_report_id: directLostId,
+        found_report_id: found.id,
+        found_owner_id: found.owner_id,
+        found_name: found.name,
+        found_status: found.status,
+        lost_status: 'active',
+      };
+    }
+
+    if (!match) {
       return res.status(404).json({ error: 'Kecocokan tidak ditemukan.' });
     }
-    const match = matchRows[0];
     if (match.found_owner_id === req.user.id) {
       return res
         .status(400)
         .json({ error: 'Anda tidak dapat mengklaim laporan milik sendiri.' });
     }
-    if (match.found_status !== 'active' || match.lost_status !== 'active') {
+    if (match.found_status !== 'active') {
       return res
         .status(400)
         .json({ error: 'Laporan sudah tidak aktif untuk diklaim.' });
     }
 
+    const [priorClaims] = await pool.query(
+      `SELECT status FROM claims
+        WHERE found_report_id = ? AND claimant_id = ?`,
+      [match.found_report_id, req.user.id]
+    );
+    const hasOpen = priorClaims.some(
+      (c) => c.status === 'pending' || c.status === 'approved'
+    );
+    if (hasOpen) {
+      return res.status(409).json({
+        error: 'Anda sudah memiliki klaim aktif untuk laporan ini.',
+      });
+    }
+    const rejectedOnItem = priorClaims.filter(
+      (c) => c.status === 'rejected'
+    ).length;
+    if (rejectedOnItem >= 3) {
+      return res.status(403).json({
+        error:
+          'Batas maksimal 3 kali pengajuan klaim untuk barang ini telah habis.',
+      });
+    }
+
+    const resolvedMatchId = match.id;
     const claimId = uuidv4();
     await pool.query(
       `INSERT INTO claims
@@ -81,7 +212,7 @@ router.post('/', requireAuth, async (req, res, next) => {
        VALUES (?, ?, ?, 'found', ?, ?, ?, ?, 'pending')`,
       [
         claimId,
-        matchId,
+        resolvedMatchId,
         match.found_report_id,
         req.user.id,
         String(answers).trim(),
@@ -91,7 +222,7 @@ router.post('/', requireAuth, async (req, res, next) => {
     );
 
     await pool.query(`UPDATE matches SET status = 'claimed' WHERE id = ?`, [
-      matchId,
+      resolvedMatchId,
     ]);
     await pool.query(
       `UPDATE reports SET status = 'in_verification' WHERE id IN (?, ?)`,
@@ -111,14 +242,19 @@ router.post('/', requireAuth, async (req, res, next) => {
         title,
         body,
         match.found_report_id,
-        matchId,
+        resolvedMatchId,
         claimId,
       ]
     );
     await sendPushToUser(match.found_owner_id, {
       title,
       body,
-      data: { type: 'matching', matchId, claimId },
+      data: {
+        type: 'claim_detail',
+        matchId: resolvedMatchId,
+        claimId,
+        itemId: match.found_report_id,
+      },
     });
 
     const [created] = await pool.query(`SELECT * FROM claims WHERE id = ?`, [
@@ -174,13 +310,21 @@ router.patch('/:id/decide', requireAuth, async (req, res, next) => {
         [claim.found_report_id, claim.lost_report_id]
       );
 
-      const [rej] = await pool.query(
+      const [itemRej] = await pool.query(
         `SELECT COUNT(*) AS cnt FROM claims
+          WHERE found_report_id = ? AND claimant_id = ? AND status = 'rejected'`,
+        [claim.found_report_id, claim.claimant_id]
+      );
+      const remaining = Math.max(0, 3 - Number(itemRej[0]?.cnt || 0));
+
+      const [rej] = await pool.query(
+        `SELECT COUNT(DISTINCT found_report_id) AS distinct_items, COUNT(*) AS cnt
+           FROM claims
           WHERE claimant_id = ? AND status = 'rejected'
             AND decided_at >= DATE_SUB(UTC_TIMESTAMP(), INTERVAL 7 DAY)`,
         [claim.claimant_id]
       );
-      if (rej[0].cnt >= 3) {
+      if (Number(rej[0]?.distinct_items || 0) >= 3) {
         await pool.query(
           `INSERT INTO claim_suspensions (user_id, starts_at, ends_at, reason)
            VALUES (?, UTC_TIMESTAMP(), DATE_ADD(UTC_TIMESTAMP(), INTERVAL 7 DAY),
@@ -188,6 +332,36 @@ router.patch('/:id/decide', requireAuth, async (req, res, next) => {
           [claim.claimant_id]
         );
       }
+
+      const rejTitle = 'Klaim belum disetujui penemu';
+      const rejBody =
+        remaining > 0
+          ? `Klaim "${claim.found_name}" ditolak. Anda masih punya ${remaining} kesempatan mengajukan klaim ulang dengan ciri yang lebih spesifik.`
+          : `Klaim "${claim.found_name}" ditolak. Batas 3 kali pengajuan klaim untuk barang ini telah habis.`;
+      await pool.query(
+        `INSERT INTO notifications
+          (id, recipient_id, type, title, body, report_id, match_id, claim_id)
+         VALUES (?, ?, 'claim_rejected', ?, ?, ?, ?, ?)`,
+        [
+          uuidv4(),
+          claim.claimant_id,
+          rejTitle,
+          rejBody,
+          claim.found_report_id,
+          claim.match_id,
+          claim.id,
+        ]
+      );
+      await sendPushToUser(claim.claimant_id, {
+        title: rejTitle,
+        body: rejBody,
+        data: {
+          type: 'claim_detail',
+          claimId: claim.id,
+          matchId: claim.match_id,
+          itemId: claim.found_report_id,
+        },
+      });
     } else {
       const title = 'Klaim disetujui · Chat terbuka';
       const body = `Penemu menyetujui klaim "${claim.found_name}". Buka chat serah terima di aplikasi.`;
@@ -209,8 +383,10 @@ router.patch('/:id/decide', requireAuth, async (req, res, next) => {
         title,
         body,
         data: {
-          type: 'chat',
+          type: 'claim_detail',
           claimId: claim.id,
+          matchId: claim.match_id,
+          itemId: claim.found_report_id,
           itemName: claim.found_name,
           senderLabel: 'Penemu Barang',
           verified: 'true',
@@ -375,8 +551,10 @@ router.get('/:id/comments', requireAuth, async (req, res, next) => {
 router.post('/:id/comments', requireAuth, async (req, res, next) => {
   try {
     const message = String(req.body.message || '').trim();
-    if (!message || message.length > 500) {
-      return res.status(400).json({ error: 'Pesan 1–500 karakter wajib diisi.' });
+    if (!message || message.length > 2000) {
+      return res
+        .status(400)
+        .json({ error: 'Pesan 1–2000 karakter wajib diisi.' });
     }
 
     const [claims] = await pool.query(

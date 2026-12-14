@@ -51,7 +51,7 @@ class ApiClient {
 
   static const String _compileTimeBaseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'https://innovations-parent-dale-publicly.trycloudflare.com',
+    defaultValue: 'https://resolutions-tahoe-monte-architect.trycloudflare.com',
   );
 
   static const Duration _timeout = Duration(seconds: 15);
@@ -74,11 +74,30 @@ class ApiClient {
   }
 
   Future<void> init() async {
+    final defaultNormalized = _normalizeUrl(_compileTimeBaseUrl);
     final saved = await SecureSessionStorage.instance.readServerUrl();
     if (saved != null && saved.trim().isNotEmpty) {
-      baseUrlNotifier.value = _normalizeUrl(saved);
-    } else if (_compileTimeBaseUrl.isNotEmpty) {
-      baseUrlNotifier.value = _normalizeUrl(_compileTimeBaseUrl);
+      final normalizedSaved = _normalizeUrl(saved);
+      if (normalizedSaved != defaultNormalized &&
+          normalizedSaved.contains('.trycloudflare.com') &&
+          defaultNormalized.isNotEmpty) {
+        try {
+          await http
+              .get(
+                _uri('/health', overrideBaseUrl: normalizedSaved),
+                headers: _headers(jsonBody: false, withAuth: false),
+              )
+              .timeout(const Duration(seconds: 4))
+              .then(_decodeResponse);
+          baseUrlNotifier.value = normalizedSaved;
+        } catch (_) {
+          await setBaseUrl(defaultNormalized);
+        }
+      } else {
+        baseUrlNotifier.value = normalizedSaved;
+      }
+    } else if (defaultNormalized.isNotEmpty) {
+      baseUrlNotifier.value = defaultNormalized;
     }
   }
 
@@ -406,6 +425,10 @@ class ApiClient {
             'description': item.description,
             'locationText': item.location,
             'categoryId': _categoryToId(item.category),
+            'colorId': _colorToId(item.color),
+            'colorText': (item.color == null || item.color!.trim().isEmpty)
+                ? null
+                : item.color!.trim(),
             if (item.brand != null) 'brand': item.brand,
             if (item.keepingNote != null) 'keepingNote': item.keepingNote,
             if (item.latitude != null) 'latitude': item.latitude,
@@ -456,6 +479,8 @@ class ApiClient {
 
   Future<Claim> createClaim({
     required String matchId,
+    String? foundReportId,
+    String? lostReportId,
     required String answers,
     required String reason,
     required String evidence,
@@ -466,6 +491,10 @@ class ApiClient {
           headers: _headers(),
           body: jsonEncode({
             'matchId': matchId,
+            if (foundReportId != null && foundReportId.isNotEmpty)
+              'foundReportId': foundReportId,
+            if (lostReportId != null && lostReportId.isNotEmpty)
+              'lostReportId': lostReportId,
             'answers': answers,
             'reason': reason,
             'evidence': evidence,
@@ -581,6 +610,8 @@ class ApiClient {
     'description': item.description,
     'categoryId': _categoryToId(item.category),
     if (_colorToId(item.color) != null) 'colorId': _colorToId(item.color),
+    if (item.color != null && item.color!.trim().isNotEmpty)
+      'colorText': item.color!.trim(),
     if (item.brand != null && item.brand!.trim().isNotEmpty)
       'brand': item.brand!.trim(),
     'locationText': item.location,
@@ -645,6 +676,7 @@ class ApiClient {
 
     final priv = j['privateDetail'] as Map<String, dynamic>?;
     final secret = (priv?['secret_detail'] as String?)?.trim() ?? '';
+    final customColor = (j['legacy_color_text'] as String?)?.trim();
 
     return Item(
       id: (j['id'] as String?) ?? '',
@@ -659,7 +691,9 @@ class ApiClient {
       photos: localPhotos,
       assetPath: j['asset_path'] as String?,
       iconCategory: j['icon_category'] as String?,
-      color: _idToColor(j['color_id'] as String?),
+      color: (customColor != null && customColor.isNotEmpty)
+          ? customColor
+          : _idToColor(j['color_id'] as String?),
       brand: j['brand'] as String?,
       reporter: (j['owner_name'] as String?) ?? 'Sivitas Unand',
       ownerId: j['owner_id'] as String?,

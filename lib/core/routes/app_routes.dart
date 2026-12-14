@@ -2,10 +2,12 @@ import 'package:flutter/material.dart';
 
 import 'package:find_it/core/data/app_data.dart';
 import 'package:find_it/core/models/item.dart';
+import 'package:find_it/core/services/api_client.dart';
 import 'package:find_it/core/services/app_session.dart';
 import 'package:find_it/modules/reporting/screens/add_report_screen.dart';
 import 'package:find_it/modules/location_discovery/screens/campus_location_picker_screen.dart';
 import 'package:find_it/modules/matching_claim/screens/chat_screen.dart';
+import 'package:find_it/modules/matching_claim/screens/claim_screens.dart';
 import 'package:find_it/modules/home_discovery/screens/detail_screen.dart';
 import 'package:find_it/modules/home_discovery/screens/home_screen.dart';
 import 'package:find_it/modules/auth_profile/screens/login_screen.dart';
@@ -33,6 +35,8 @@ class AppRoutes {
   static const String chat = '/chat';
   static const String chatHistory = '/chat/riwayat';
   static const String matches = '/matching';
+  static const String matchDetail = '/matching/detail';
+  static const String claimDetail = '/klaim/detail';
   static const String register = '/register';
   static const String mapDiscovery = '/peta-discovery';
   static const String locationPicker = '/lokasi/pilih';
@@ -89,6 +93,51 @@ class AppRoutes {
             settings: settings,
           );
         }
+        return MaterialPageRoute<void>(
+          builder: (_) => MatchingScreen(service: AppData.matchingService),
+          settings: settings,
+        );
+      case matchDetail:
+        final arguments = settings.arguments;
+        if (arguments is String && arguments.isNotEmpty) {
+          return MaterialPageRoute<void>(
+            builder: (_) => MatchDetailScreen(
+              service: AppData.matchingService,
+              matchId: arguments,
+            ),
+            settings: settings,
+          );
+        }
+        if (arguments is ({MatchingService service, String matchId})) {
+          return MaterialPageRoute<void>(
+            builder: (_) => MatchDetailScreen(
+              service: arguments.service,
+              matchId: arguments.matchId,
+            ),
+            settings: settings,
+          );
+        }
+        return _notFound(settings);
+      case claimDetail:
+        final arguments = settings.arguments;
+        if (arguments is String && arguments.isNotEmpty) {
+          return MaterialPageRoute<void>(
+            builder: (_) => ClaimReviewScreen(
+              service: AppData.matchingService,
+              claimId: arguments,
+            ),
+            settings: settings,
+          );
+        }
+        if (arguments is ({MatchingService service, String claimId})) {
+          return MaterialPageRoute<void>(
+            builder: (_) => ClaimReviewScreen(
+              service: arguments.service,
+              claimId: arguments.claimId,
+            ),
+            settings: settings,
+          );
+        }
         return _notFound(settings);
       case detail:
         final arguments = settings.arguments;
@@ -106,19 +155,8 @@ class AppRoutes {
               settings: settings,
             );
           }
-          return MaterialPageRoute<void>(
-            builder: (_) => Scaffold(
-              appBar: AppBar(title: const Text('Item tidak ditemukan')),
-              body: Center(
-                child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Text(
-                    'Item dengan id "$arguments" tidak ada pada data aplikasi.',
-                    textAlign: TextAlign.center,
-                  ),
-                ),
-              ),
-            ),
+          return MaterialPageRoute<String>(
+            builder: (_) => _RemoteItemDetailLoader(itemId: arguments),
             settings: settings,
           );
         }
@@ -224,6 +262,66 @@ class AppRoutes {
     return MaterialPageRoute<void>(
       builder: (_) => NotFoundScreen(routeName: settings.name),
       settings: settings,
+    );
+  }
+}
+
+class _RemoteItemDetailLoader extends StatefulWidget {
+  const _RemoteItemDetailLoader({required this.itemId});
+
+  final String itemId;
+
+  @override
+  State<_RemoteItemDetailLoader> createState() =>
+      _RemoteItemDetailLoaderState();
+}
+
+class _RemoteItemDetailLoaderState extends State<_RemoteItemDetailLoader> {
+  bool _loading = true;
+  Item? _item;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    Item? found = AppData.repository.findById(widget.itemId);
+    if (found == null && ApiClient.instance.isConfigured) {
+      try {
+        await AppData.repository.fetchItems(viewerId: AppSession.userId);
+        found = AppData.repository.findById(widget.itemId);
+      } catch (_) {}
+    }
+    if (!mounted) return;
+    setState(() {
+      _item = found;
+      _loading = false;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) {
+      return const Scaffold(
+        body: Center(child: CircularProgressIndicator()),
+      );
+    }
+    if (_item != null) {
+      return DetailScreen(item: _item!);
+    }
+    return Scaffold(
+      appBar: AppBar(title: const Text('Laporan tidak ditemukan')),
+      body: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: Text(
+            'Laporan dengan ID "${widget.itemId}" tidak tersedia atau sudah ditutup.',
+            textAlign: TextAlign.center,
+          ),
+        ),
+      ),
     );
   }
 }

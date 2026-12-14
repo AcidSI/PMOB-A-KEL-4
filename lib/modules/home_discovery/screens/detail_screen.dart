@@ -92,13 +92,24 @@ class _DetailScreenState extends State<DetailScreen> {
 
   String? get _userId => AppSession.userId;
 
+  Claim? get _myOpenClaim {
+    final userId = _userId;
+    if (userId == null) return null;
+    return _matching.openClaimForUser(_item.id, userId);
+  }
+
   Claim? get _myClaim {
     final userId = _userId;
     if (userId == null) return null;
+    return _matching.latestClaimForUser(_item.id, userId);
+  }
+
+  Claim? get _activeIncomingClaimForOwner {
+    if (!_isOwner || !_item.isFound) return null;
     for (final claim in _matching.claims) {
       if (claim.foundItemId == _item.id &&
-          claim.claimantId == userId &&
-          claim.status != ClaimStatus.cancelled) {
+          (claim.status == ClaimStatus.pending ||
+              claim.status == ClaimStatus.approved)) {
         return claim;
       }
     }
@@ -213,7 +224,7 @@ class _DetailScreenState extends State<DetailScreen> {
 
     await _submitClaim(match);
     if (!mounted) return;
-    if (_myClaim == null) {
+    if (_myOpenClaim == null) {
       _removeMirror(mirror, userId);
       _reloadItem();
     }
@@ -356,19 +367,36 @@ class _DetailScreenState extends State<DetailScreen> {
       );
     }
 
-    if (_myClaim case final claim?) {
+    if (_myOpenClaim case final claim?) {
       return (
         key: const Key('detail-view-claim'),
-        label: 'Lihat status klaim',
+        label: claim.status == ClaimStatus.approved
+            ? 'Buka Chat & Serah Terima'
+            : 'Lihat status klaim',
         icon: Icons.fact_check_outlined,
         hint: switch (claim.status) {
           ClaimStatus.pending => 'Klaimmu sedang ditinjau penemu.',
           ClaimStatus.approved =>
-            'Klaim disetujui. Atur penyerahan barang di halaman klaim.',
+            'Klaim disetujui. Koordinasikan penyerahan & konfirmasi serah terima.',
           ClaimStatus.rejected => 'Klaimmu ditolak oleh penemu.',
           ClaimStatus.cancelled => null,
         },
         onPressed: () => _openMyClaim(claim),
+      );
+    }
+
+    final userId = _userId!;
+    final remaining = _matching.remainingClaimAttempts(item.id, userId);
+    final rejectedCount = _matching.rejectedClaimCount(item.id, userId);
+
+    if (rejectedCount > 0 && remaining <= 0) {
+      final latest = _myClaim;
+      return (
+        key: const Key('detail-view-claim'),
+        label: 'Kesempatan klaim habis (3/3)',
+        icon: Icons.fact_check_outlined,
+        hint: 'Lihat riwayat verifikasi klaim sebelumnya.',
+        onPressed: latest == null ? null : () => _openMyClaim(latest),
       );
     }
 
@@ -382,6 +410,29 @@ class _DetailScreenState extends State<DetailScreen> {
       );
     }
     if (item.status != ReportStatus.active) return null;
+
+    if (rejectedCount > 0 && _myClaim != null) {
+      final prevClaim = _myClaim!;
+      return (
+        key: const Key('detail-claim-retry'),
+        label: 'Ajukan klaim ulang (Sisa $remaining)',
+        icon: Icons.refresh_rounded,
+        hint:
+            'Klaim sebelumnya ditolak. Jelaskan karakteristik barang secara '
+            'lebih spesifik (sisa $remaining dari 3 kesempatan).',
+        onPressed: () async {
+          await Navigator.of(context).push<void>(
+            MaterialPageRoute<void>(
+              builder: (_) => ClaimSubmissionScreen(
+                service: _matching,
+                matchId: prevClaim.matchId,
+              ),
+            ),
+          );
+          if (mounted) _reloadItem();
+        },
+      );
+    }
 
     if (_myMatch case final match?) {
       return (
@@ -615,7 +666,20 @@ class _DetailScreenState extends State<DetailScreen> {
   List<Widget> _buildOwnerActions(Item item, bool showExtend) {
     final userId = AppSession.userId;
     final verifying = item.status == ReportStatus.inVerification;
+    final activeIncoming = _activeIncomingClaimForOwner;
     final buttons = <Widget>[
+      if (activeIncoming != null)
+        DetailActionButton(
+          key: const Key('owner-open-active-claim'),
+          icon: activeIncoming.status == ClaimStatus.approved
+              ? Icons.handshake_outlined
+              : Icons.fact_check_outlined,
+          label: activeIncoming.status == ClaimStatus.approved
+              ? 'Verifikasi Serah Terima & Chat'
+              : 'Tinjau Klaim Masuk',
+          filled: true,
+          onPressed: () => _openMyClaim(activeIncoming),
+        ),
       if (ReportRules.canExtend(item, userId) && showExtend)
         DetailActionButton(
           key: const Key('extend-report'),

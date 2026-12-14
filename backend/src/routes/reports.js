@@ -155,14 +155,17 @@ router.post(
 
       const id = `rpt-${uuidv4()}`;
       const expiryDays = type === 'found' ? 30 : 90;
+      const colorText = req.body.colorText
+        ? String(req.body.colorText).trim().slice(0, 30)
+        : null;
 
       await pool.query(
         `INSERT INTO reports
           (id, type, origin, owner_id, name, description, category_id,
-           color_id, brand, location_text, latitude, longitude,
+           color_id, legacy_color_text, brand, location_text, latitude, longitude,
            is_location_approximate, event_start, event_end, keeping,
            keeping_note, has_unverified_photo, status, expires_at)
-         VALUES (?, ?, 'form', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+         VALUES (?, ?, 'form', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
            'active', DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? DAY))`,
         [
           id,
@@ -172,6 +175,7 @@ router.post(
           description,
           categoryId,
           req.body.colorId || null,
+          colorText,
           req.body.brand || null,
           locationText,
           req.body.latitude ?? null,
@@ -254,6 +258,8 @@ router.patch('/:id', requireAuth, async (req, res, next) => {
       ['name', 'name', 'nama'],
       ['description', 'description', 'deskripsi'],
       ['locationText', 'location_text', 'lokasi'],
+      ['colorId', 'color_id', 'warna'],
+      ['colorText', 'legacy_color_text', 'warna'],
       ['brand', 'brand', 'merek'],
       ['keepingNote', 'keeping_note', 'keterangan penitipan'],
     ];

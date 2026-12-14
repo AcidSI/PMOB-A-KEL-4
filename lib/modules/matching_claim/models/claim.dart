@@ -84,6 +84,9 @@ class ModuleNotification {
   final String title;
   final String message;
   final DateTime createdAt;
+  final String? matchId;
+  final String? claimId;
+  final String? itemId;
   bool isRead;
 
   ModuleNotification({
@@ -92,6 +95,9 @@ class ModuleNotification {
     required this.title,
     required this.message,
     required this.createdAt,
+    this.matchId,
+    this.claimId,
+    this.itemId,
     this.isRead = false,
   });
 }

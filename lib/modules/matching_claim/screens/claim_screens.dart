@@ -1,8 +1,14 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import 'package:find_it/core/data/app_data.dart';
+import 'package:find_it/core/models/item.dart';
 import 'package:find_it/core/routes/app_routes.dart';
+import 'package:find_it/core/services/api_client.dart';
 import 'package:find_it/core/services/app_session.dart';
 import 'package:find_it/modules/matching_claim/models/claim.dart';
+import 'package:find_it/modules/matching_claim/models/match.dart';
 import 'package:find_it/modules/matching_claim/screens/chat_screen.dart';
 import 'package:find_it/modules/matching_claim/services/matching_service.dart';
 
@@ -60,8 +66,19 @@ class _ClaimSubmissionScreenState extends State<ClaimSubmissionScreen> {
     final found = match == null
         ? null
         : widget.service.itemById(match.foundItemId);
+    final userId = AppSession.userId ?? '';
+    final rejectedCount = found == null
+        ? 0
+        : widget.service.rejectedClaimCount(found.id, userId);
+    final remaining = found == null
+        ? MatchingService.maxClaimAttemptsPerItem
+        : widget.service.remainingClaimAttempts(found.id, userId);
     return Scaffold(
-      appBar: AppBar(title: const Text('Ajukan Klaim')),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF0A5934),
+        foregroundColor: Colors.white,
+        title: Text(rejectedCount > 0 ? 'Ajukan Klaim Ulang' : 'Ajukan Klaim'),
+      ),
       body: found == null
           ? const Center(child: Text('Laporan tidak ditemukan.'))
           : Form(
@@ -75,6 +92,28 @@ class _ClaimSubmissionScreenState extends State<ClaimSubmissionScreen> {
                   ),
                   const SizedBox(height: 4),
                   Text('Ditemukan di ${found.location}'),
+                  if (rejectedCount > 0) ...[
+                    const SizedBox(height: 12),
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFFFFBEB),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: const Color(0xFFF59E0B)),
+                      ),
+                      child: Text(
+                        'Kesempatan pengajuan ke-${rejectedCount + 1} dari '
+                        '${MatchingService.maxClaimAttemptsPerItem} '
+                        '(tersisa $remaining kesempatan). Tuliskan ciri fisik, '
+                        'isi, atau tanda khusus barang secara lebih spesifik.',
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          color: Color(0xFF92400E),
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ],
                   const SizedBox(height: 16),
                   const _NoticeCard(
                     text:
@@ -179,6 +218,52 @@ class ClaimReviewScreen extends StatefulWidget {
 
 class _ClaimReviewScreenState extends State<ClaimReviewScreen> {
   String? _errorMessage;
+  bool _loadingRemote = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ensureLoaded();
+  }
+
+  Future<void> _ensureLoaded() async {
+    final existing = widget.service.claimById(widget.claimId);
+    final hasItems = existing != null &&
+        widget.service.itemById(existing.foundItemId) != null;
+    if (hasItems || !ApiClient.instance.isConfigured) return;
+    setState(() => _loadingRemote = true);
+    try {
+      await AppData.repository.fetchItems(viewerId: AppSession.userId);
+      await widget.service.syncFromServer();
+    } catch (_) {}
+    if (mounted) setState(() => _loadingRemote = false);
+  }
+
+  Future<void> _retryClaim(Claim claim) async {
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => ClaimSubmissionScreen(
+          service: widget.service,
+          matchId: claim.matchId,
+        ),
+      ),
+    );
+    if (!mounted) return;
+    final newest = widget.service.openClaimForUser(
+      claim.foundItemId,
+      AppSession.userId ?? '',
+    );
+    if (newest != null && newest.id != claim.id) {
+      await Navigator.of(context).pushReplacement<void, void>(
+        MaterialPageRoute<void>(
+          builder: (_) =>
+              ClaimReviewScreen(service: widget.service, claimId: newest.id),
+        ),
+      );
+      return;
+    }
+    setState(() {});
+  }
 
   void _decide(bool approve) {
     try {
@@ -299,10 +384,18 @@ class _ClaimReviewScreenState extends State<ClaimReviewScreen> {
     final lost = match == null
         ? null
         : widget.service.itemById(match.lostItemId);
-    if (claim == null || found == null || lost == null) {
+    if (claim == null || found == null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Detail Klaim')),
-        body: const Center(child: Text('Klaim tidak ditemukan.')),
+        appBar: AppBar(
+          backgroundColor: const Color(0xFF0A5934),
+          foregroundColor: Colors.white,
+          title: const Text('Detail Klaim'),
+        ),
+        body: Center(
+          child: _loadingRemote
+              ? const CircularProgressIndicator()
+              : const Text('Klaim tidak ditemukan.'),
+        ),
       );
     }
     final userId = AppSession.userId ?? '';
@@ -311,9 +404,13 @@ class _ClaimReviewScreenState extends State<ClaimReviewScreen> {
     final isParticipant = isOwner || isClaimant;
     final bothConfirmed =
         claim.claimantConfirmedResolution && claim.ownerConfirmedResolution;
+    final remainingAttempts =
+        widget.service.remainingClaimAttempts(found.id, userId);
 
     return Scaffold(
       appBar: AppBar(
+        backgroundColor: const Color(0xFF0A5934),
+        foregroundColor: Colors.white,
         title: const Text('Verifikasi Klaim'),
         actions: [
           if (isParticipant)
@@ -334,7 +431,11 @@ class _ClaimReviewScreenState extends State<ClaimReviewScreen> {
         children: [
           Text(found.nameItem, style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 4),
-          Text('Pasangan laporan hilang: ${lost.nameItem}'),
+          Text(
+            lost != null
+                ? 'Pasangan laporan hilang: ${lost.nameItem}'
+                : 'Lokasi ditemukan: ${found.location}',
+          ),
           const SizedBox(height: 10),
           Align(
             alignment: Alignment.centerLeft,
@@ -523,6 +624,63 @@ class _ClaimReviewScreenState extends State<ClaimReviewScreen> {
               ),
             ],
           ],
+          if (claim.status == ClaimStatus.rejected && isClaimant) ...[
+            const SizedBox(height: 14),
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: remainingAttempts > 0
+                    ? const Color(0xFFFFFBEB)
+                    : const Color(0xFFFEF2F2),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(
+                  color: remainingAttempts > 0
+                      ? const Color(0xFFF59E0B)
+                      : const Color(0xFFFCA5A5),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Text(
+                    remainingAttempts > 0
+                        ? 'Klaim Belum Disetujui · Sisa $remainingAttempts dari '
+                              '${MatchingService.maxClaimAttemptsPerItem} Kesempatan'
+                        : 'Kesempatan Pengajuan Klaim Habis (3/3)',
+                    style: TextStyle(
+                      fontWeight: FontWeight.w700,
+                      color: remainingAttempts > 0
+                          ? const Color(0xFF92400E)
+                          : const Color(0xFF991B1B),
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    remainingAttempts > 0
+                        ? ' Anda masih dapat mengajukan klaim ulang dengan '
+                              'menjelaskan karakteristik barang yang lebih spesifik.'
+                        : 'Anda telah mencapai batas 3 kali pengajuan klaim '
+                              'untuk barang temuan ini.',
+                    style: const TextStyle(fontSize: 12.5),
+                  ),
+                  if (remainingAttempts > 0 &&
+                      found.status == ReportStatus.active &&
+                      widget.service.openClaimForUser(found.id, userId) ==
+                          null) ...[
+                    const SizedBox(height: 10),
+                    FilledButton.icon(
+                      key: const Key('retry-rejected-claim'),
+                      onPressed: () => _retryClaim(claim),
+                      icon: const Icon(Icons.refresh_rounded),
+                      label: Text(
+                        'Ajukan Klaim Ulang (Sisa $remainingAttempts)',
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
           if (claim.status == ClaimStatus.rejected &&
               isParticipant &&
               widget.service.commentsFor(claim.id).isNotEmpty) ...[
@@ -590,5 +748,388 @@ String _statusLabel(ClaimStatus status) {
       return 'Status: Ditolak';
     case ClaimStatus.cancelled:
       return 'Status: Dibatalkan';
+  }
+}
+
+class MatchDetailScreen extends StatefulWidget {
+  const MatchDetailScreen({
+    super.key,
+    required this.service,
+    required this.matchId,
+  });
+
+  final MatchingService service;
+  final String matchId;
+
+  @override
+  State<MatchDetailScreen> createState() => _MatchDetailScreenState();
+}
+
+class _MatchDetailScreenState extends State<MatchDetailScreen> {
+  bool _loading = false;
+
+  String get _userId => AppSession.userId ?? '';
+
+  @override
+  void initState() {
+    super.initState();
+    _ensureLoaded();
+  }
+
+  Future<void> _ensureLoaded() async {
+    final existing = widget.service.matchById(widget.matchId);
+    final ready = existing != null &&
+        widget.service.itemById(existing.lostItemId) != null &&
+        widget.service.itemById(existing.foundItemId) != null;
+    if (ready) {
+      widget.service.markViewed(existing.id);
+      return;
+    }
+    if (!ApiClient.instance.isConfigured) return;
+    setState(() => _loading = true);
+    try {
+      await AppData.repository.fetchItems(viewerId: _userId);
+      await widget.service.syncFromServer();
+      widget.service.refreshMatches();
+      final loaded = widget.service.matchById(widget.matchId);
+      if (loaded != null) widget.service.markViewed(loaded.id);
+    } catch (_) {}
+    if (mounted) setState(() => _loading = false);
+  }
+
+  Future<void> _handleAction(ItemMatch match, Item found) async {
+    final open = widget.service.openClaimForUser(found.id, _userId);
+    if (open != null) {
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (_) =>
+              ClaimReviewScreen(service: widget.service, claimId: open.id),
+        ),
+      );
+      if (mounted) setState(() {});
+      return;
+    }
+    if (found.ownerId == _userId) {
+      final incoming = widget.service.claimsForOwner(_userId).where(
+            (c) => c.foundItemId == found.id,
+          );
+      if (incoming.isNotEmpty) {
+        await Navigator.of(context).push<void>(
+          MaterialPageRoute<void>(
+            builder: (_) => ClaimReviewScreen(
+              service: widget.service,
+              claimId: incoming.first.id,
+            ),
+          ),
+        );
+        if (mounted) setState(() {});
+        return;
+      }
+      await Navigator.pushNamed<void>(context, AppRoutes.detail, arguments: found);
+      return;
+    }
+    if (widget.service.remainingClaimAttempts(found.id, _userId) <= 0) {
+      final latest = widget.service.latestClaimForUser(found.id, _userId);
+      if (latest != null) {
+        await Navigator.of(context).push<void>(
+          MaterialPageRoute<void>(
+            builder: (_) =>
+                ClaimReviewScreen(service: widget.service, claimId: latest.id),
+          ),
+        );
+      }
+      return;
+    }
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            ClaimSubmissionScreen(service: widget.service, matchId: match.id),
+      ),
+    );
+    if (mounted) setState(() {});
+  }
+
+  Widget _scoreRow(String label, double value) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        children: [
+          SizedBox(
+            width: 72,
+            child: Text(
+              label,
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+            ),
+          ),
+          Expanded(
+            child: LinearProgressIndicator(
+              value: (value / 100).clamp(0.0, 1.0),
+              minHeight: 8,
+              color: const Color(0xFF0A5934),
+              backgroundColor: const Color(0xFFE2E8F0),
+              borderRadius: BorderRadius.circular(6),
+            ),
+          ),
+          SizedBox(
+            width: 46,
+            child: Text(
+              '${value.toStringAsFixed(0)}%',
+              textAlign: TextAlign.end,
+              style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final match = widget.service.matchById(widget.matchId);
+    final lost = match == null ? null : widget.service.itemById(match.lostItemId);
+    final found =
+        match == null ? null : widget.service.itemById(match.foundItemId);
+
+    return Scaffold(
+      backgroundColor: const Color(0xFFF8FAFC),
+      appBar: AppBar(
+        backgroundColor: const Color(0xFF0A5934),
+        foregroundColor: Colors.white,
+        title: const Text('Detail Kecocokan'),
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : (match == null || lost == null || found == null)
+          ? const Center(
+              child: Padding(
+                padding: EdgeInsets.all(24),
+                child: Text(
+                  'Data kecocokan spesifik tidak ditemukan atau laporan sudah ditutup.',
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            )
+          : ListView(
+              padding: const EdgeInsets.all(18),
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(color: const Color(0xFFD1FAE5)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 6,
+                            ),
+                            decoration: BoxDecoration(
+                              color: match.score >=
+                                      MatchingService.highMatchThreshold
+                                  ? const Color(0xFFDCFCE7)
+                                  : const Color(0xFFFEF3C7),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Text(
+                              '${match.score.toStringAsFixed(0)}% Cocok',
+                              style: TextStyle(
+                                fontSize: 18,
+                                fontWeight: FontWeight.w800,
+                                color: match.score >=
+                                        MatchingService.highMatchThreshold
+                                    ? const Color(0xFF065F46)
+                                    : const Color(0xFF92400E),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          if (match.score >= MatchingService.highMatchThreshold)
+                            const Chip(
+                              label: Text('Kecocokan tinggi'),
+                              visualDensity: VisualDensity.compact,
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                      _scoreRow('Teks', match.textScore),
+                      _scoreRow('Lokasi', match.locationScore),
+                      _scoreRow('Waktu', match.timeScore),
+                      Text(
+                        'Pengali kategori ×${match.categoryMultiplier.toStringAsFixed(1)}',
+                        style: const TextStyle(
+                          fontSize: 12,
+                          color: Color(0xFF64748B),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 14),
+                _PairedReportTile(
+                  badge: 'Laporan Kehilangan',
+                  badgeBg: const Color(0xFFFEE2E2),
+                  badgeFg: const Color(0xFFB91C1C),
+                  item: lost,
+                  onTap: () => Navigator.pushNamed(
+                    context,
+                    AppRoutes.detail,
+                    arguments: lost,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                _PairedReportTile(
+                  badge: 'Laporan Penemuan',
+                  badgeBg: const Color(0xFFDCFCE7),
+                  badgeFg: const Color(0xFF065F46),
+                  item: found,
+                  onTap: () => Navigator.pushNamed(
+                    context,
+                    AppRoutes.detail,
+                    arguments: found,
+                  ),
+                ),
+                const SizedBox(height: 18),
+                Builder(
+                  builder: (context) {
+                    final isFinder = found.ownerId == _userId;
+                    final openClaim =
+                        widget.service.openClaimForUser(found.id, _userId);
+                    final remaining = widget.service.remainingClaimAttempts(
+                      found.id,
+                      _userId,
+                    );
+                    final incoming = widget.service
+                        .claimsForOwner(_userId)
+                        .where((c) => c.foundItemId == found.id)
+                        .toList();
+
+                    if (isFinder) {
+                      return FilledButton.icon(
+                        onPressed: () => _handleAction(match, found),
+                        icon: Icon(
+                          incoming.isNotEmpty
+                              ? Icons.fact_check_outlined
+                              : Icons.visibility_outlined,
+                        ),
+                        label: Text(
+                          incoming.isNotEmpty
+                              ? 'Tinjau Klaim Masuk (${incoming.length})'
+                              : 'Lihat Detail Laporan Temuan Saya',
+                        ),
+                      );
+                    }
+                    if (openClaim != null) {
+                      return FilledButton.icon(
+                        onPressed: () => _handleAction(match, found),
+                        icon: const Icon(Icons.forum_outlined),
+                        label: const Text('Buka Status Klaim & Serah Terima'),
+                      );
+                    }
+                    if (remaining <= 0) {
+                      return OutlinedButton.icon(
+                        onPressed: () => _handleAction(match, found),
+                        icon: const Icon(Icons.block_outlined),
+                        label: const Text(
+                          'Kesempatan Klaim Habis (Lihat Riwayat)',
+                        ),
+                      );
+                    }
+                    return FilledButton.icon(
+                      onPressed: found.status == ReportStatus.active
+                          ? () => _handleAction(match, found)
+                          : null,
+                      icon: const Icon(Icons.assignment_outlined),
+                      label: Text(
+                        remaining < MatchingService.maxClaimAttemptsPerItem
+                            ? 'Ajukan Klaim Ulang (Sisa $remaining)'
+                            : 'Ajukan Klaim Barang Ini',
+                      ),
+                    );
+                  },
+                ),
+              ],
+            ),
+    );
+  }
+}
+
+class _PairedReportTile extends StatelessWidget {
+  const _PairedReportTile({
+    required this.badge,
+    required this.badgeBg,
+    required this.badgeFg,
+    required this.item,
+    required this.onTap,
+  });
+
+  final String badge;
+  final Color badgeBg;
+  final Color badgeFg;
+  final Item item;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      elevation: 0,
+      color: Colors.white,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(14),
+        side: const BorderSide(color: Color(0xFFE2E8F0)),
+      ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                decoration: BoxDecoration(
+                  color: badgeBg,
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                child: Text(
+                  badge,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: badgeFg,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      item.nameItem,
+                      style: const TextStyle(
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  const Icon(Icons.chevron_right, color: Color(0xFF64748B)),
+                ],
+              ),
+              const SizedBox(height: 3),
+              Text(
+                '${item.location} · ${item.category}',
+                style: const TextStyle(fontSize: 12.5, color: Color(0xFF475569)),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }

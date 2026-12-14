@@ -178,8 +178,7 @@ class _AddReportScreenState extends State<AddReportScreen> {
     }
   }
 
-  static String _normalizeColor(String? value) =>
-      ItemColorOptions.fromLegacy(value)?.name ?? (value ?? '').trim();
+  static String _normalizeColor(String? value) => (value ?? '').trim();
 
   void _setColor(String? name) {
     setState(() {
@@ -675,6 +674,12 @@ class _AddReportScreenState extends State<AddReportScreen> {
       if (_validateDescription(_descriptionController.text) != null)
         'deskripsi',
       if (ReportRules.validateLocation(_locationController.text) != null) 'lokasi',
+      if (ReportRules.validateColorBrand(
+            _colorController.text,
+            field: 'Warna dominan',
+          ) !=
+          null)
+        'warna dominan',
       if (ReportRules.validateColorBrand(_brandController.text) != null)
         'merek',
       if (widget.isFound &&
@@ -1608,17 +1613,12 @@ class _AddReportScreenState extends State<AddReportScreen> {
 
   Widget _colorBrandRow() {
     final current = _colorController.text.trim();
-    final legacy = current.isNotEmpty && ItemColorOptions.byName(current) == null
-        ? current
-        : null;
     final suggestion = current.isEmpty ? _suggestedColor : null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         ReportField(
           label: 'Warna dominan',
-          helper: 'Pilih kelompok warnanya. Nuansa spesifik (navy, maroon, '
-              'dll.) tulis di deskripsi.',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -1648,31 +1648,23 @@ class _AddReportScreenState extends State<AddReportScreen> {
                 ),
                 const SizedBox(height: 8),
               ],
-              Wrap(
-                key: const Key('report-color-list'),
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  for (final option in ItemColorOptions.all)
-                    _ColorChip(
-                      key: Key('report-color-${option.id}'),
-                      option: option,
-                      selected: current == option.name,
-                      onTap: _isSubmitting
-                          ? null
-                          : () => _setColor(
-                              current == option.name ? null : option.name,
-                            ),
-                    ),
-                  if (legacy != null)
-                    InputChip(
-                      key: const Key('report-color-legacy'),
-                      label: Text(legacy),
-                      selected: true,
-                      showCheckmark: false,
-                      onDeleted: _isSubmitting ? null : () => _setColor(null),
-                    ),
+              TextFormField(
+                key: const Key('report-color'),
+                controller: _colorController,
+                enabled: !_isSubmitting,
+                textCapitalization: TextCapitalization.words,
+                inputFormatters: [
+                  LengthLimitingTextInputFormatter(
+                    ReportRules.maxColorBrandLength,
+                  ),
                 ],
+                validator: (v) => ReportRules.validateColorBrand(
+                  v,
+                  field: 'Warna dominan',
+                ),
+                decoration: reportInputDecoration(
+                  hint: 'mis. Hitam, Coklat Madu. Kosongkan kalau tidak tahu',
+                ),
               ),
             ],
           ),
@@ -1980,70 +1972,6 @@ class _AddReportScreenState extends State<AddReportScreen> {
               ),
             )
           : null,
-    );
-  }
-}
-
-class _ColorChip extends StatelessWidget {
-  const _ColorChip({
-    super.key,
-    required this.option,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final ItemColorOption option;
-  final bool selected;
-  final VoidCallback? onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    final isMotif = option.id == 'motif';
-    final swatch = Container(
-      width: 16,
-      height: 16,
-      decoration: BoxDecoration(
-        shape: BoxShape.circle,
-        color: isMotif ? null : Color(option.swatch),
-        gradient: isMotif
-            ? const SweepGradient(
-                colors: [
-                  Color(0xFFC62828),
-                  Color(0xFFF2C230),
-                  Color(0xFF2E7D32),
-                  Color(0xFF1E4DB7),
-                  Color(0xFFC62828),
-                ],
-              )
-            : null,
-        border: Border.all(color: const Color(0x33000000)),
-      ),
-    );
-    return Semantics(
-      selected: selected,
-      button: true,
-      label: 'Warna ${option.name}',
-      excludeSemantics: true,
-      child: ChoiceChip(
-        avatar: swatch,
-        label: Text(option.name),
-        selected: selected,
-        showCheckmark: false,
-        onSelected: onTap == null ? null : (_) => onTap!(),
-        labelStyle: TextStyle(
-          color: selected ? Colors.white : ReportColors.ink,
-          fontSize: 12,
-          fontWeight: selected ? FontWeight.w700 : FontWeight.w600,
-        ),
-        backgroundColor: ReportColors.surface,
-        selectedColor: ReportColors.green,
-        disabledColor: ReportColors.surface,
-        side: BorderSide(
-          color: selected ? ReportColors.green : const Color(0xFFD3E0DA),
-        ),
-        shape: const StadiumBorder(),
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-      ),
     );
   }
 }

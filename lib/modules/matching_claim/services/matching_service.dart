@@ -12,7 +12,9 @@ class MatchingService {
   MatchingService({
     required this.items,
     this.onClaimPersisted,
+    this.onAllClaimsReplaced,
     this.onCommentPersisted,
+    this.onCommentsReplaced,
     this.onMatchStatePersisted,
     this.onItemStatusChanged,
     this.onNotificationCreated,
@@ -24,6 +26,7 @@ class MatchingService {
   static const double highMatchThreshold = 80;
   static const int maxCandidatesPerReport = 5;
   static const int maxActiveClaims = 3;
+  static const int maxClaimAttemptsPerItem = 3;
   static const Duration claimSuspension = Duration(days: 7);
   static const List<String> categories = [
     'Dompet & Kartu',
@@ -53,11 +56,17 @@ class MatchingService {
   List<ClaimComment> get comments => List.unmodifiable(_comments);
 
   void Function(Claim claim)? onClaimPersisted;
+  void Function(List<Claim> claims)? onAllClaimsReplaced;
   void Function(ClaimComment comment)? onCommentPersisted;
+  void Function(String claimId, List<ClaimComment> comments)? onCommentsReplaced;
   void Function(String matchId, MatchStatus status)? onMatchStatePersisted;
   void Function(Item item)? onItemStatusChanged;
-  void Function(ModuleNotification notification, {String? matchId})?
-  onNotificationCreated;
+  void Function(
+    ModuleNotification notification, {
+    String? matchId,
+    String? claimId,
+    String? itemId,
+  })? onNotificationCreated;
   void Function({
     required Claim claim,
     required Item foundItem,
@@ -103,25 +112,31 @@ class MatchingService {
     if (!ApiClient.instance.isConfigured) return;
     try {
       final remoteMatches = await ApiClient.instance.fetchMatches();
-      if (remoteMatches.isNotEmpty) {
-        for (final rm in remoteMatches) {
-          final idx = matches.indexWhere((m) => m.id == rm.id);
-          if (idx != -1) {
-            matches[idx] = rm;
-          } else {
-            matches.add(rm);
-          }
+      matches
+        ..clear()
+        ..addAll(remoteMatches);
+
+      final remoteClaims = await ApiClient.instance.fetchClaims();
+      final pendingLocal = claims
+          .where((c) => c.id.startsWith('claim-'))
+          .toList();
+      claims
+        ..clear()
+        ..addAll(remoteClaims);
+      for (final local in pendingLocal) {
+        final alreadySynced = remoteClaims.any(
+          (rc) =>
+              rc.foundItemId == local.foundItemId &&
+              rc.claimantId == local.claimantId &&
+              rc.status == local.status,
+        );
+        if (!alreadySynced) {
+          claims.add(local);
         }
       }
-      final remoteClaims = await ApiClient.instance.fetchClaims();
+      onAllClaimsReplaced?.call(List<Claim>.from(claims));
+
       for (final rc in remoteClaims) {
-        final idx = claims.indexWhere((c) => c.id == rc.id);
-        if (idx != -1) {
-          claims[idx] = rc;
-        } else {
-          claims.add(rc);
-        }
-        onClaimPersisted?.call(rc);
         if (rc.status == ClaimStatus.approved ||
             rc.status == ClaimStatus.rejected) {
           await syncCommentsFromServer(rc.id);
@@ -137,18 +152,22 @@ class MatchingService {
     if (!ApiClient.instance.isConfigured) return;
     try {
       final remoteComments = await ApiClient.instance.fetchComments(claimId);
-      var changed = false;
-      for (final rc in remoteComments) {
-        final exists = _comments.any((c) => c.id == rc.id);
-        if (!exists) {
-          _comments.add(rc);
-          onCommentPersisted?.call(rc);
-          changed = true;
-        }
-      }
-      if (changed) {
-        chatChanges.value++;
-      }
+      final optimistic = _comments
+          .where(
+            (c) =>
+                c.claimId == claimId &&
+                c.id.startsWith('comment-') &&
+                !remoteComments.any(
+                  (rc) =>
+                      rc.senderId == c.senderId && rc.message == c.message,
+                ),
+          )
+          .toList();
+      _comments.removeWhere((c) => c.claimId == claimId);
+      _comments.addAll(remoteComments);
+      _comments.addAll(optimistic);
+      onCommentsReplaced?.call(claimId, remoteComments);
+      chatChanges.value++;
     } catch (e) {
       debugPrint('MatchingService.syncCommentsFromServer skipped: $e');
     }
@@ -197,6 +216,48 @@ class MatchingService {
       if (claim.id == id) return claim;
     }
     return null;
+  }
+
+  int rejectedClaimCount(String foundItemId, String userId) => claims
+      .where(
+        (claim) =>
+            claim.foundItemId == foundItemId &&
+            claim.claimantId == userId &&
+            claim.status == ClaimStatus.rejected,
+      )
+      .length;
+
+  int remainingClaimAttempts(String foundItemId, String userId) {
+    final used = rejectedClaimCount(foundItemId, userId);
+    final left = maxClaimAttemptsPerItem - used;
+    return left < 0 ? 0 : left;
+  }
+
+  Claim? openClaimForUser(String foundItemId, String userId) {
+    for (final claim in claims) {
+      if (claim.foundItemId == foundItemId &&
+          claim.claimantId == userId &&
+          (claim.status == ClaimStatus.pending ||
+              claim.status == ClaimStatus.approved)) {
+        return claim;
+      }
+    }
+    return null;
+  }
+
+  Claim? latestClaimForUser(String foundItemId, String userId) {
+    final open = openClaimForUser(foundItemId, userId);
+    if (open != null) return open;
+    final userClaims = claims
+        .where(
+          (c) =>
+              c.foundItemId == foundItemId &&
+              c.claimantId == userId &&
+              c.status != ClaimStatus.cancelled,
+        )
+        .toList()
+      ..sort((a, b) => b.createdAt.compareTo(a.createdAt));
+    return userClaims.isEmpty ? null : userClaims.first;
   }
 
   void addReport(Item item, {DateTime? now}) {
@@ -363,14 +424,21 @@ class MatchingService {
     if (activeClaims.length >= maxActiveClaims) {
       throw StateError('Maksimal 3 klaim aktif dapat dimiliki sekaligus.');
     }
-    final priorClaim = claims.any(
+    final hasOpenClaim = claims.any(
       (claim) =>
           claim.foundItemId == found.id &&
           claim.claimantId == claimantId &&
-          claim.status != ClaimStatus.cancelled,
+          (claim.status == ClaimStatus.pending ||
+              claim.status == ClaimStatus.approved),
     );
-    if (priorClaim) {
-      throw StateError('Anda sudah pernah mengajukan klaim untuk laporan ini.');
+    if (hasOpenClaim) {
+      throw StateError('Anda masih memiliki klaim aktif untuk laporan ini.');
+    }
+    if (remainingClaimAttempts(found.id, claimantId) <= 0) {
+      throw StateError(
+        'Batas maksimal $maxClaimAttemptsPerItem kali pengajuan klaim untuk '
+        'barang ini telah habis.',
+      );
     }
     if (found.verificationDetails.isNotEmpty && answers.trim().isEmpty) {
       throw StateError('Jawaban detail pembeda wajib diisi.');
@@ -404,12 +472,16 @@ class MatchingService {
       'Ada klaim baru untuk ${found.nameItem}.',
       currentTime,
       matchId: match.id,
+      claimId: claim.id,
+      itemId: found.id,
     );
     if (ApiClient.instance.isConfigured) {
       unawaited(
         ApiClient.instance
             .createClaim(
               matchId: matchId,
+              foundReportId: found.id,
+              lostReportId: match.lostItemId,
               answers: answers.trim(),
               reason: reason.trim(),
               evidence: evidence.trim(),
@@ -452,14 +524,18 @@ class MatchingService {
         'Serah terima sudah selesai; riwayat percakapan diarsipkan permanen.',
       );
     }
-    if (message.trim().isEmpty) {
+    final trimmed = message.trim();
+    if (trimmed.isEmpty) {
       throw StateError('Pesan tidak boleh kosong.');
+    }
+    if (trimmed.length > 2000) {
+      throw StateError('Pesan maksimal 2000 karakter.');
     }
     final comment = ClaimComment(
       id: _id('comment'),
       claimId: claimId,
       senderId: senderId,
-      message: message.trim(),
+      message: trimmed,
       createdAt: now ?? DateTime.now(),
     );
     _comments.add(comment);
@@ -471,8 +547,15 @@ class MatchingService {
         ApiClient.instance
             .sendComment(claimId, comment.message)
             .then((remote) {
+              final alreadyFetched = _comments.any((c) => c.id == remote.id);
               final idx = _comments.indexWhere((c) => c.id == comment.id);
-              if (idx != -1) _comments[idx] = remote;
+              if (alreadyFetched) {
+                if (idx != -1) _comments.removeAt(idx);
+              } else if (idx != -1) {
+                _comments[idx] = remote;
+              } else {
+                _comments.add(remote);
+              }
               onCommentPersisted?.call(remote);
               chatChanges.value++;
             })
@@ -491,6 +574,9 @@ class MatchingService {
         title: 'Pesan chat: ${found.nameItem}',
         message: comment.message,
         createdAt: comment.createdAt,
+        matchId: claim.matchId,
+        claimId: claim.id,
+        itemId: found.id,
       );
       notifications.add(notice);
       if (onChatMessageCreated != null) {
@@ -501,7 +587,12 @@ class MatchingService {
           recipientId: recipientId,
         );
       } else {
-        onNotificationCreated?.call(notice, matchId: claim.matchId);
+        onNotificationCreated?.call(
+          notice,
+          matchId: claim.matchId,
+          claimId: claim.id,
+          itemId: found.id,
+        );
       }
     }
     return comment;
@@ -599,20 +690,37 @@ class MatchingService {
         _persistedMatchStates[match.id] = MatchStatus.viewed;
         onMatchStatePersisted?.call(match.id, MatchStatus.viewed);
       }
-      final recentRejections = claims.where(
-        (entry) =>
-            entry.claimantId == claim.claimantId &&
-            entry.status == ClaimStatus.rejected &&
-            entry.decidedAt != null &&
-            !entry.decidedAt!.isBefore(
-              currentTime.subtract(const Duration(days: 7)),
-            ),
-      );
-      if (recentRejections.length >= 3) {
+      final recentRejectedItems = claims
+          .where(
+            (entry) =>
+                entry.claimantId == claim.claimantId &&
+                entry.status == ClaimStatus.rejected &&
+                entry.decidedAt != null &&
+                !entry.decidedAt!.isBefore(
+                  currentTime.subtract(const Duration(days: 7)),
+                ),
+          )
+          .map((e) => e.foundItemId)
+          .toSet();
+      if (recentRejectedItems.length >= 3) {
         _suspendedUntil[claim.claimantId] = currentTime.add(claimSuspension);
       }
       _restoreFoundStatusIfNoOpenClaims(found!);
       onClaimPersisted?.call(claim);
+      final remaining = remainingClaimAttempts(found.id, claim.claimantId);
+      _addNotification(
+        claim.claimantId,
+        'Klaim ditolak',
+        remaining > 0
+            ? 'Klaim ${found.nameItem} belum disetujui. Tersisa $remaining '
+                  'kesempatan mengajukan ulang dengan ciri lebih spesifik.'
+            : 'Klaim ${found.nameItem} ditolak dan kesempatan pengajuan '
+                  'untuk barang ini telah habis.',
+        currentTime,
+        matchId: claim.matchId,
+        claimId: claim.id,
+        itemId: found.id,
+      );
     } else {
       onClaimPersisted?.call(claim);
       _addNotification(
@@ -621,6 +729,8 @@ class MatchingService {
         'Pemilik menyetujui klaim ${found!.nameItem}.',
         currentTime,
         matchId: claim.matchId,
+        claimId: claim.id,
+        itemId: found.id,
       );
     }
     if (ApiClient.instance.isConfigured) {
@@ -702,6 +812,8 @@ class MatchingService {
         '${found.nameItem} telah dikonfirmasi diterima oleh kedua pihak.',
         now ?? DateTime.now(),
         matchId: claim.matchId,
+        claimId: claim.id,
+        itemId: found.id,
       );
       _addNotification(
         found.ownerId,
@@ -709,6 +821,8 @@ class MatchingService {
         '${found.nameItem} telah dikonfirmasi diterima oleh kedua pihak.',
         now ?? DateTime.now(),
         matchId: claim.matchId,
+        claimId: claim.id,
+        itemId: found.id,
       );
     }
     onClaimPersisted?.call(claim);
@@ -801,6 +915,8 @@ class MatchingService {
       'Penemu membatalkan persetujuan klaim ${found.nameItem}: $cleanReason',
       currentTime,
       matchId: claim.matchId,
+      claimId: claim.id,
+      itemId: found.id,
     );
 
     return abuseReport;
@@ -969,6 +1085,7 @@ class MatchingService {
         'Ada laporan pasangan baru yang mungkin cocok.',
         createdAt,
         matchId: match.id,
+        itemId: found?.id,
       );
     }
   }
@@ -979,6 +1096,8 @@ class MatchingService {
     String message,
     DateTime createdAt, {
     String? matchId,
+    String? claimId,
+    String? itemId,
   }) {
     if (recipientId == null || recipientId.isEmpty) return;
     final notice = ModuleNotification(
@@ -987,9 +1106,17 @@ class MatchingService {
       title: title,
       message: message,
       createdAt: createdAt,
+      matchId: matchId,
+      claimId: claimId,
+      itemId: itemId,
     );
     notifications.add(notice);
-    onNotificationCreated?.call(notice, matchId: matchId);
+    onNotificationCreated?.call(
+      notice,
+      matchId: matchId,
+      claimId: claimId,
+      itemId: itemId,
+    );
   }
 
   void _restoreFoundStatusIfNoOpenClaims(Item found) {

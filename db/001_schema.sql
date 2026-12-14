@@ -446,7 +446,7 @@ CREATE TABLE `claim_comments` (
   `id`         CHAR(36) NOT NULL,
   `claim_id`   CHAR(36) NOT NULL,
   `sender_id`  CHAR(36) NOT NULL,
-  `message`    VARCHAR(500) NOT NULL,
+  `message`    VARCHAR(2000) NOT NULL,
   `created_at` DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),
   KEY `idx_claim_comments_claim_time` (`claim_id`, `created_at`),

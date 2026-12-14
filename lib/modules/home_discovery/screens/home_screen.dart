@@ -188,6 +188,9 @@ class _HomeScreenState extends State<HomeScreen> {
           body: n.message,
           createdAt: n.createdAt,
           isRead: n.isRead,
+          itemId: n.itemId,
+          matchId: n.matchId,
+          claimId: n.claimId,
         ),
       for (final n in AppData.reportNotifications.notices)
         if (n.itemId == null ||
@@ -239,7 +242,38 @@ class _HomeScreenState extends State<HomeScreen> {
     setState(() {});
     switch (tapped.source) {
       case HomeNoticeSource.matching:
-        await _openMatching();
+        if (tapped.claimId != null && tapped.claimId!.isNotEmpty) {
+          if (tapped.title.toLowerCase().contains('chat')) {
+            await Navigator.pushNamed<void>(
+              context,
+              AppRoutes.chat,
+              arguments: tapped.claimId,
+            );
+          } else {
+            await Navigator.pushNamed<void>(
+              context,
+              AppRoutes.claimDetail,
+              arguments: tapped.claimId,
+            );
+          }
+          if (mounted) _reloadFromRepository();
+        } else if (tapped.matchId != null && tapped.matchId!.isNotEmpty) {
+          await Navigator.pushNamed<void>(
+            context,
+            AppRoutes.matchDetail,
+            arguments: tapped.matchId,
+          );
+          if (mounted) _reloadFromRepository();
+        } else if (tapped.itemId != null && tapped.itemId!.isNotEmpty) {
+          await Navigator.pushNamed<void>(
+            context,
+            AppRoutes.detail,
+            arguments: tapped.itemId,
+          );
+          if (mounted) _reloadFromRepository();
+        } else {
+          await _openMatching();
+        }
       case HomeNoticeSource.report:
         final item = tapped.itemId == null
             ? null

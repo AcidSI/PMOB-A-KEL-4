@@ -20,7 +20,7 @@ class LocalDatabase {
   static final LocalDatabase instance = LocalDatabase._();
 
   static const _dbName = 'find_it_local.db';
-  static const _dbVersion = 2;
+  static const _dbVersion = 3;
 
   Database? _db;
 
@@ -113,6 +113,28 @@ class LocalDatabase {
   Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
     if (oldVersion < 2) {
       await _createAbuseReportsTable(db);
+    }
+    if (oldVersion < 3) {
+      await db.execute('''
+        DELETE FROM local_reports
+         WHERE id NOT LIKE 'rpt-%'
+            OR payload_json LIKE '%"ownerId":"reporter:%'
+            OR payload_json LIKE '%"ownerId":"user:%'
+      ''');
+      await db.execute('''
+        DELETE FROM local_report_photos
+         WHERE report_id NOT IN (SELECT id FROM local_reports)
+      ''');
+      await db.execute('''
+        DELETE FROM local_claims
+         WHERE id LIKE 'claim-%'
+            OR payload_json LIKE '%"foundItemId":"found-%'
+      ''');
+      await db.execute('''
+        DELETE FROM local_claim_comments
+         WHERE claim_id NOT IN (SELECT id FROM local_claims)
+      ''');
+      await db.delete('local_match_states');
     }
   }
 
@@ -350,6 +372,37 @@ class LocalDatabase {
     });
   }
 
+  Future<void> replaceAllReports(List<Item> remoteItems) async {
+    final db = _db;
+    if (db == null) return;
+    await db.transaction((txn) async {
+      await txn.delete('local_report_photos');
+      await txn.delete('local_reports');
+      for (final item in remoteItems) {
+        final payload = jsonEncode(_itemToJson(item));
+        final stamp =
+            (item.updatedAt ?? item.createdAt ?? DateTime.now())
+                .toIso8601String();
+        await txn.insert(
+          'local_reports',
+          {
+            'id': item.id,
+            'payload_json': payload,
+            'updated_at': stamp,
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+        for (var i = 0; i < item.photos.length; i++) {
+          await txn.insert('local_report_photos', {
+            'report_id': item.id,
+            'position': i,
+            'bytes': item.photos[i],
+          });
+        }
+      }
+    });
+  }
+
   Map<String, dynamic> _itemToJson(Item item) => {
     'nameItem': item.nameItem,
     'subtitle': item.subtitle,
@@ -498,6 +551,37 @@ class LocalDatabase {
     );
   }
 
+  Future<void> replaceAllClaims(List<Claim> remoteClaims) async {
+    final db = _db;
+    if (db == null) return;
+    await db.transaction((txn) async {
+      await txn.delete('local_claims');
+      for (final claim in remoteClaims) {
+        await txn.insert(
+          'local_claims',
+          {
+            'id': claim.id,
+            'payload_json': jsonEncode({
+              'matchId': claim.matchId,
+              'foundItemId': claim.foundItemId,
+              'claimantId': claim.claimantId,
+              'answers': claim.answers,
+              'reason': claim.reason,
+              'evidence': claim.evidence,
+              'createdAt': claim.createdAt.toIso8601String(),
+              'status': claim.status.name,
+              'claimantConfirmedResolution':
+                  claim.claimantConfirmedResolution,
+              'ownerConfirmedResolution': claim.ownerConfirmedResolution,
+              'decidedAt': claim.decidedAt?.toIso8601String(),
+            }),
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+    });
+  }
+
   Claim _claimFromJson(String id, Map<String, dynamic> map) {
     ClaimStatus status = ClaimStatus.pending;
     final statusName = map['status'] as String?;
@@ -559,6 +643,34 @@ class LocalDatabase {
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
+  }
+
+  Future<void> replaceCommentsForClaim(
+    String claimId,
+    List<ClaimComment> comments,
+  ) async {
+    final db = _db;
+    if (db == null) return;
+    await db.transaction((txn) async {
+      await txn.delete(
+        'local_claim_comments',
+        where: 'claim_id = ?',
+        whereArgs: [claimId],
+      );
+      for (final comment in comments) {
+        await txn.insert(
+          'local_claim_comments',
+          {
+            'id': comment.id,
+            'claim_id': comment.claimId,
+            'sender_id': comment.senderId,
+            'message': comment.message,
+            'created_at': comment.createdAt.toIso8601String(),
+          },
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+    });
   }
 
   Future<Map<String, MatchStatus>> loadMatchStates() async {

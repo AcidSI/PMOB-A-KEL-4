@@ -4,6 +4,7 @@ import 'package:flutter_map/flutter_map.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:latlong2/latlong.dart';
 
+import 'package:find_it/core/data/app_data.dart';
 import 'package:find_it/core/data/item_repository.dart';
 import 'package:find_it/core/models/item.dart';
 import 'package:find_it/core/routes/app_routes.dart';
@@ -78,7 +79,7 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
   @override
   void initState() {
     super.initState();
-    _repository = widget.repository ?? ItemRepository();
+    _repository = widget.repository ?? AppData.repository;
     _selectedItem = widget.initialSelectedItem;
 
     _sheetController.addListener(() {
@@ -1104,75 +1105,126 @@ class _MapDiscoveryScreenState extends State<MapDiscoveryScreen>
                           ),
                           const Spacer(),
                           if (_userLocation != null)
-                            PopupMenuButton<double>(
-                              tooltip: 'Pilih Radius Notifikasi',
-                              initialValue: _selectedRadiusMeters,
-                              onSelected: (radius) {
-                                setState(() {
-                                  _selectedRadiusMeters = radius;
-                                  _onlyNearbyFilter = true;
-                                });
-                                if (_userLocation != null) {
-                                  _updateNearbyItems(_userLocation!);
-                                }
-                              },
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 4,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: _onlyNearbyFilter
-                                      ? _primaryGreen
-                                      : const Color(0xFFF1F5F9),
-                                  borderRadius: BorderRadius.circular(16),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      Icons.near_me,
-                                      size: 13,
-                                      color: _onlyNearbyFilter
-                                          ? Colors.white
-                                          : _primaryGreen,
-                                    ),
-                                    const SizedBox(width: 4),
-                                    Text(
-                                      'Radius ≤ ${_selectedRadiusMeters.round()}m',
-                                      style: GoogleFonts.poppins(
-                                        fontSize: 10.5,
-                                        fontWeight: FontWeight.w600,
-                                        color: _onlyNearbyFilter
-                                            ? Colors.white
-                                            : _primaryGreen,
+                            Container(
+                              decoration: BoxDecoration(
+                                color: _onlyNearbyFilter
+                                    ? _primaryGreen
+                                    : const Color(0xFFF1F5F9),
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  PopupMenuButton<double>(
+                                    tooltip: 'Atur Filter Radius Peta',
+                                    initialValue: _onlyNearbyFilter
+                                        ? _selectedRadiusMeters
+                                        : 0.0,
+                                    onSelected: (radius) {
+                                      setState(() {
+                                        if (radius <= 0) {
+                                          _onlyNearbyFilter = false;
+                                        } else {
+                                          _selectedRadiusMeters = radius;
+                                          _onlyNearbyFilter = true;
+                                        }
+                                      });
+                                      if (_userLocation != null) {
+                                        _updateNearbyItems(_userLocation!);
+                                      }
+                                    },
+                                    child: Padding(
+                                      padding: EdgeInsets.fromLTRB(
+                                        10,
+                                        4,
+                                        _onlyNearbyFilter ? 4 : 8,
+                                        4,
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Icon(
+                                            _onlyNearbyFilter
+                                                ? Icons.near_me
+                                                : Icons.near_me_disabled,
+                                            size: 13,
+                                            color: _onlyNearbyFilter
+                                                ? Colors.white
+                                                : _primaryGreen,
+                                          ),
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            _onlyNearbyFilter
+                                                ? 'Radius ≤ ${_selectedRadiusMeters.round()}m'
+                                                : 'Radius (Mati)',
+                                            style: GoogleFonts.poppins(
+                                              fontSize: 10.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: _onlyNearbyFilter
+                                                  ? Colors.white
+                                                  : _primaryGreen,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 2),
+                                          Icon(
+                                            Icons.arrow_drop_down,
+                                            size: 16,
+                                            color: _onlyNearbyFilter
+                                                ? Colors.white
+                                                : _primaryGreen,
+                                          ),
+                                        ],
                                       ),
                                     ),
-                                    const SizedBox(width: 2),
-                                    Icon(
-                                      Icons.arrow_drop_down,
-                                      size: 16,
-                                      color: _onlyNearbyFilter
-                                          ? Colors.white
-                                          : _primaryGreen,
+                                    itemBuilder: (ctx) => [
+                                      if (_onlyNearbyFilter)
+                                        const PopupMenuItem(
+                                          value: 0.0,
+                                          child: Text(
+                                            'Matikan Filter Radius (Semua Jarak)',
+                                          ),
+                                        ),
+                                      const PopupMenuItem(
+                                        value: 200.0,
+                                        child: Text(
+                                          'Radius 200 m (Sangat Dekat)',
+                                        ),
+                                      ),
+                                      const PopupMenuItem(
+                                        value: 500.0,
+                                        child: Text('Radius 500 m (Default)'),
+                                      ),
+                                      const PopupMenuItem(
+                                        value: 1000.0,
+                                        child: Text('Radius 1.000 m (1 km)'),
+                                      ),
+                                    ],
+                                  ),
+                                  if (_onlyNearbyFilter)
+                                    InkWell(
+                                      key: const Key('map-radius-clear'),
+                                      borderRadius: BorderRadius.circular(16),
+                                      onTap: () {
+                                        setState(() {
+                                          _onlyNearbyFilter = false;
+                                        });
+                                      },
+                                      child: const Padding(
+                                        padding: EdgeInsets.fromLTRB(
+                                          2,
+                                          4,
+                                          8,
+                                          4,
+                                        ),
+                                        child: Icon(
+                                          Icons.close_rounded,
+                                          size: 15,
+                                          color: Colors.white,
+                                        ),
+                                      ),
                                     ),
-                                  ],
-                                ),
+                                ],
                               ),
-                              itemBuilder: (ctx) => [
-                                const PopupMenuItem(
-                                  value: 200.0,
-                                  child: Text('Radius 200 m (Sangat Dekat)'),
-                                ),
-                                const PopupMenuItem(
-                                  value: 500.0,
-                                  child: Text('Radius 500 m (Default)'),
-                                ),
-                                const PopupMenuItem(
-                                  value: 1000.0,
-                                  child: Text('Radius 1.000 m (1 km)'),
-                                ),
-                              ],
                             ),
                         ],
                       ),

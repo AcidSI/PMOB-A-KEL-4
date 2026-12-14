@@ -139,6 +139,7 @@ class NotificationService {
     FirebaseMessaging.onMessage.listen((RemoteMessage message) {
       debugPrint('Pesan foreground: ${message.messageId}');
       debugPrint('Data pesan: ${message.data}');
+      unawaited(AppData.matchingService.syncFromServer());
       if (message.data['type'] == 'chat' && message.data['claimId'] != null) {
         final claimId = message.data['claimId'] as String;
         final claim = AppData.matchingService.claimById(claimId);
@@ -164,6 +165,17 @@ class NotificationService {
           );
           return;
         }
+      }
+      final title = message.notification?.title;
+      final body = message.notification?.body;
+      if (title != null && title.isNotEmpty) {
+        unawaited(
+          localNotificationService.showRemotePushNotification(
+            title: title,
+            body: body ?? '',
+            data: message.data,
+          ),
+        );
       }
       _showInAppBanner(message);
     });
@@ -197,7 +209,10 @@ class NotificationService {
     final hasNavigationData =
         message.data['itemId'] != null ||
         message.data['claimId'] != null ||
-        message.data['type'] == 'matching';
+        message.data['matchId'] != null ||
+        message.data['type'] == 'matching' ||
+        message.data['type'] == 'match_detail' ||
+        message.data['type'] == 'claim_detail';
 
     ScaffoldMessenger.of(overlayContext).showSnackBar(
       SnackBar(
@@ -214,11 +229,12 @@ class NotificationService {
   }
 
   void _handleMessageTap(RemoteMessage message) {
-    final String? type = message.data['type'];
-    final String? itemId = message.data['itemId'];
-    final String? claimId = message.data['claimId'];
+    final String? type = message.data['type']?.toString();
+    final String? itemId = message.data['itemId']?.toString();
+    final String? claimId = message.data['claimId']?.toString();
+    final String? matchId = message.data['matchId']?.toString();
 
-    if (type == 'chat' && claimId != null) {
+    if (type == 'chat' && claimId != null && claimId.isNotEmpty) {
       final claim = AppData.matchingService.claimById(claimId);
       if (claim == null || claim.status == ClaimStatus.approved) {
         navigatorKey.currentState?.pushNamed(
@@ -229,10 +245,25 @@ class NotificationService {
       }
     }
 
-    if ((type == 'detail' ||
-            type == 'barang_ditemukan' ||
-            type == 'laporan_baru') &&
-        itemId != null) {
+    if (claimId != null && claimId.isNotEmpty) {
+      navigatorKey.currentState?.pushNamed(
+        AppRoutes.claimDetail,
+        arguments: claimId,
+      );
+      return;
+    }
+
+    if ((type == 'match_detail' || type == 'matching') &&
+        matchId != null &&
+        matchId.isNotEmpty) {
+      navigatorKey.currentState?.pushNamed(
+        AppRoutes.matchDetail,
+        arguments: matchId,
+      );
+      return;
+    }
+
+    if (itemId != null && itemId.isNotEmpty) {
       navigatorKey.currentState?.pushNamed(
         AppRoutes.detail,
         arguments: itemId,

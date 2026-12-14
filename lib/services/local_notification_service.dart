@@ -441,8 +441,8 @@ class LocalNotificationService implements LocalNotificationGateway {
 
     final payloadMap = <String, Object>{
       'route': count == 1 ? AppRoutes.detail : AppRoutes.mapDiscovery,
+      'itemId': first.id,
     };
-    if (count == 1) payloadMap['itemId'] = first.id;
 
     await _dispatch(
       title: title,
@@ -484,16 +484,69 @@ class LocalNotificationService implements LocalNotificationGateway {
   Future<void> notifyMatchingEvent(
     ModuleNotification notice, {
     String? matchId,
+    String? claimId,
+    String? itemId,
   }) async {
     final currentUser = AppSession.userId;
     if (currentUser == null || notice.recipientId != currentUser) return;
     if (!AppSession.matchAlertsEnabled) return;
 
-    final payloadMap = <String, Object>{'route': AppRoutes.matches};
-    if (matchId != null) payloadMap['matchId'] = matchId;
+    final resolvedClaimId = claimId ?? notice.claimId;
+    final resolvedMatchId = matchId ?? notice.matchId;
+    final resolvedItemId = itemId ?? notice.itemId;
+
+    String targetRoute = AppRoutes.matches;
+    if (resolvedClaimId != null && resolvedClaimId.isNotEmpty) {
+      targetRoute = AppRoutes.claimDetail;
+    } else if (resolvedMatchId != null && resolvedMatchId.isNotEmpty) {
+      targetRoute = AppRoutes.matchDetail;
+    } else if (resolvedItemId != null && resolvedItemId.isNotEmpty) {
+      targetRoute = AppRoutes.detail;
+    }
+
+    final payloadMap = <String, Object>{'route': targetRoute};
+    if (resolvedMatchId != null) payloadMap['matchId'] = resolvedMatchId;
+    if (resolvedClaimId != null) payloadMap['claimId'] = resolvedClaimId;
+    if (resolvedItemId != null) payloadMap['itemId'] = resolvedItemId;
     await _dispatch(
       title: notice.title,
       body: notice.message,
+      androidDetails: _matchingChannel,
+      payload: jsonEncode(payloadMap),
+    );
+  }
+
+  Future<void> showRemotePushNotification({
+    required String title,
+    required String body,
+    required Map<String, dynamic> data,
+  }) async {
+    final type = data['type']?.toString();
+    final claimId = data['claimId']?.toString();
+    final matchId = data['matchId']?.toString();
+    final itemId = data['itemId']?.toString();
+
+    String route = AppRoutes.matches;
+    if (type == 'chat' && claimId != null && claimId.isNotEmpty) {
+      route = AppRoutes.chat;
+    } else if (claimId != null && claimId.isNotEmpty) {
+      route = AppRoutes.claimDetail;
+    } else if (matchId != null && matchId.isNotEmpty) {
+      route = AppRoutes.matchDetail;
+    } else if (itemId != null && itemId.isNotEmpty) {
+      route = AppRoutes.detail;
+    }
+
+    final payloadMap = <String, Object>{
+      'route': route,
+      if (claimId != null && claimId.isNotEmpty) 'claimId': claimId,
+      if (matchId != null && matchId.isNotEmpty) 'matchId': matchId,
+      if (itemId != null && itemId.isNotEmpty) 'itemId': itemId,
+    };
+
+    await _dispatch(
+      title: title,
+      body: body,
       androidDetails: _matchingChannel,
       payload: jsonEncode(payloadMap),
     );
@@ -571,24 +624,53 @@ class LocalNotificationService implements LocalNotificationGateway {
       final route = map['route'] as String?;
       final itemId = map['itemId'] as String?;
       final claimId = map['claimId'] as String?;
+      final matchId = map['matchId'] as String?;
 
-      if (route == AppRoutes.chat && claimId != null) {
+      if (route == AppRoutes.chat && claimId != null && claimId.isNotEmpty) {
         navigatorKey.currentState?.pushNamed(
           AppRoutes.chat,
           arguments: claimId,
         );
-      } else if (route == AppRoutes.detail && itemId != null) {
+      } else if ((route == AppRoutes.claimDetail ||
+              (route == AppRoutes.matches &&
+                  claimId != null &&
+                  claimId.isNotEmpty)) &&
+          claimId != null &&
+          claimId.isNotEmpty) {
+        navigatorKey.currentState?.pushNamed(
+          AppRoutes.claimDetail,
+          arguments: claimId,
+        );
+      } else if ((route == AppRoutes.matchDetail ||
+              (route == AppRoutes.matches &&
+                  matchId != null &&
+                  matchId.isNotEmpty)) &&
+          matchId != null &&
+          matchId.isNotEmpty) {
+        navigatorKey.currentState?.pushNamed(
+          AppRoutes.matchDetail,
+          arguments: matchId,
+        );
+      } else if (route == AppRoutes.detail &&
+          itemId != null &&
+          itemId.isNotEmpty) {
         navigatorKey.currentState?.pushNamed(
           AppRoutes.detail,
           arguments: itemId,
+        );
+      } else if (route == AppRoutes.mapDiscovery) {
+        final selected = itemId == null
+            ? null
+            : AppData.repository.findById(itemId);
+        navigatorKey.currentState?.pushNamed(
+          AppRoutes.mapDiscovery,
+          arguments: selected,
         );
       } else if (route == AppRoutes.matches) {
         navigatorKey.currentState?.pushNamed(
           AppRoutes.matches,
           arguments: AppData.matchingService,
         );
-      } else if (route == AppRoutes.mapDiscovery) {
-        navigatorKey.currentState?.pushNamed(AppRoutes.mapDiscovery);
       } else if (route == AppRoutes.myReports) {
         navigatorKey.currentState?.pushNamed(AppRoutes.myReports);
       }

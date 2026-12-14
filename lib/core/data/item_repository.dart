@@ -3,9 +3,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import 'package:find_it/core/services/api_client.dart';
+import 'package:find_it/core/services/app_session.dart';
 import 'package:find_it/modules/reporting/domain/report_rules.dart';
-import 'package:find_it/modules/location_discovery/utils/campus_locations.dart';
-import 'package:find_it/core/data/lost_item_database.dart';
 import 'package:find_it/core/models/item.dart';
 
 class ReportSubmitException implements Exception {
@@ -24,165 +23,21 @@ class ItemRepository {
     this.submitDelay = const Duration(milliseconds: 650),
     DateTime Function()? clock,
     this.onItemPersisted,
+    this.onAllItemsReplaced,
     this.onReportLifecycle,
-  }) : items = items ?? [..._defaultItems],
+  }) : items = items ?? [],
        _clock = clock ?? DateTime.now;
-
-  static final List<Item> _defaultItems = [
-    for (final lostItem in LostItemDatabase.items)
-      Item(
-        id: lostItem.id,
-        nameItem: lostItem.namaBarang,
-        subtitle: 'Hilang di ${lostItem.lokasi}',
-        description: lostItem.deskripsi,
-        location: lostItem.lokasi,
-        isFound: false,
-        category: _categoryFor(lostItem.iconCategory),
-        ownerId: 'reporter:${lostItem.id}',
-        eventDate: _dateFor(lostItem.tanggalHilang),
-        color: lostItem.warna,
-        brand: lostItem.merek,
-        reporter: lostItem.pelapor,
-        iconCategory: lostItem.iconCategory,
-        assetPath: lostItem.iconCategory == 'wallet'
-            ? 'assets/images/dompet.jpg'
-            : null,
-        latitude: CampusLocations.getCoordinates(
-          lostItem.lokasi,
-          fallbackSeed: lostItem.id,
-        ).latitude,
-        longitude: CampusLocations.getCoordinates(
-          lostItem.lokasi,
-          fallbackSeed: lostItem.id,
-        ).longitude,
-      ),
-    Item(
-      id: 'found-earphone-demo',
-      nameItem: 'Earphone Bluetooth',
-      subtitle: 'Ditemukan di dekat Masjid Unand',
-      description:
-          'Earphone Bluetooth dalam casing biru muda ditemukan di area '
-          'Masjid Ilmi Universitas Andalas.',
-      location: 'Masjid Ilmi Unand',
-      isFound: true,
-      category: 'Elektronik',
-      eventDate: DateTime(2026, 10, 9, 10),
-      reporter: 'Pemilik laporan',
-      ownerId: 'user:2311512001_rani@student.unand.ac.id',
-      latitude: -0.91748,
-      longitude: 100.45739,
-    ),
-    Item(
-      id: 'sample-tumbler',
-      nameItem: 'Tumbler Hijau',
-      subtitle: 'Hilang di sekitar perpustakaan',
-      description:
-          'Tumbler berwarna hijau tertinggal di sekitar Perpustakaan '
-          'Universitas Andalas.',
-      location: 'Perpustakaan',
-      isFound: false,
-      category: 'Botol & Perlengkapan Makan',
-      color: 'Hijau',
-      brand: 'smätt',
-      reporter: 'Pelapor',
-      ownerId: 'reporter:sample-tumbler',
-      assetPath: 'assets/images/tumbler.jpg',
-      latitude: -0.91335,
-      longitude: 100.46042,
-    ),
-    Item(
-      id: 'found-laptop-demo',
-      nameItem: 'Laptop ASUS',
-      subtitle: 'Ditemukan di Perpustakaan Pusat',
-      description: 'Laptop warna silver ditemukan di area baca perpustakaan.',
-      location: 'Perpustakaan Pusat',
-      isFound: true,
-      category: 'Elektronik',
-      eventDate: DateTime(2026, 10, 10, 14),
-      color: 'Silver',
-      brand: 'ASUS',
-      reporter: 'Pemilik laporan',
-      ownerId: 'user:2311512001_rani@student.unand.ac.id',
-      verificationDetails: const ['Ada stiker kecil di dekat engsel kiri.'],
-      latitude: -0.91331,
-      longitude: 100.46038,
-    ),
-    Item(
-      id: 'found-wallet-demo',
-      nameItem: 'Dompet kulit',
-      subtitle: 'Ditemukan di Kantin Fakultas Teknik',
-      description: 'Dompet kulit coklat ditemukan di meja kantin.',
-      location: 'Kantin Fakultas Teknik',
-      isFound: true,
-      category: 'Dompet & Kartu',
-      eventDate: DateTime(2026, 10, 11, 12),
-      color: 'Coklat',
-      brand: 'Fossil',
-      reporter: 'Pemilik laporan',
-      ownerId: 'user:2311512001_rani@student.unand.ac.id',
-      verificationDetails: const [
-        'Di dalamnya ada gantungan kunci berbentuk daun.',
-      ],
-      assetPath: 'assets/images/dompet.jpg',
-      latitude: -0.91334,
-      longitude: 100.46440,
-    ),
-    Item(
-      id: 'found-001',
-      nameItem: 'KTM Mahasiswa Unand',
-      subtitle: 'Ditemukan di Perpustakaan Pusat',
-      description:
-          'Ditemukan Kartu Tanda Mahasiswa atas nama Rian Pratama jurusan Sistem Informasi di meja baca lantai 2.',
-      location: 'Perpustakaan Pusat',
-      isFound: true,
-      category: 'Dompet & Kartu',
-      eventDate: DateTime(2026, 10, 14, 11, 30),
-      reporter: 'Petugas Perpus',
-      ownerId: 'user:petugas@fti.unand.ac.id',
-      iconCategory: 'book',
-      latitude: -0.91333,
-      longitude: 100.46040,
-    ),
-    Item(
-      id: 'found-002',
-      nameItem: 'Kunci Motor Honda',
-      subtitle: 'Ditemukan di Parkiran Fakultas Ekonomi',
-      description:
-          'Kunci motor Honda dengan gantungan tali hitam ditemukan di dekat pos satpam parkiran FE.',
-      location: 'Parkiran Fakultas Ekonomi',
-      isFound: true,
-      category: 'Kunci & Kendaraan',
-      eventDate: DateTime(2026, 10, 15, 14, 15),
-      reporter: 'Satpam FE',
-      ownerId: 'user:satpam@fti.unand.ac.id',
-      iconCategory: 'key',
-      latitude: -0.91396,
-      longitude: 100.45787,
-    ),
-    Item(
-      id: 'found-003',
-      nameItem: 'Botol Minum Tupperware',
-      subtitle: 'Ditemukan di Ruang Kelas GKB 1',
-      description:
-          'Botol minum Tupperware warna biru toska tertinggal di bawah kursi baris depan.',
-      location: 'Ruang Kelas GKB 1',
-      isFound: true,
-      category: 'Botol & Perlengkapan Makan',
-      eventDate: DateTime(2026, 10, 16, 10, 00),
-      reporter: 'Cleaning Service',
-      ownerId: 'user:cleaning@fti.unand.ac.id',
-      iconCategory: 'tumbler',
-      latitude: -0.91376,
-      longitude: 100.45958,
-    ),
-  ];
 
   final List<Item> items;
   final Duration fetchDelay;
   final Duration submitDelay;
   final DateTime Function() _clock;
   void Function(Item item)? onItemPersisted;
+  void Function(List<Item> items)? onAllItemsReplaced;
   void Function(Item item, ReportLifecycleAction action)? onReportLifecycle;
+
+  static bool isDirectClaimMirrorId(String id) =>
+      id.startsWith('rpt-dc-') || id.startsWith('rpt-claim-');
 
   void hydrateItems(Iterable<Item> persisted) {
     for (final saved in persisted) {
@@ -197,50 +52,6 @@ class ItemRepository {
 
   bool simulateSubmitFailure = false;
 
-  static String _categoryFor(String iconCategory) {
-    return switch (iconCategory) {
-      'laptop' ||
-      'phone' ||
-      'battery' ||
-      'earphone' ||
-      'storage' ||
-      'charger' ||
-      'tablet' =>
-        'Elektronik',
-      'wallet' => 'Dompet & Kartu',
-      'bag' => 'Tas & Ransel',
-      'key' || 'bicycle' => 'Kunci & Kendaraan',
-      'book' => 'Dokumen & Perlengkapan Kuliah',
-      'jacket' || 'glasses' || 'watch' => 'Pakaian & Aksesori',
-      'bottle' || 'tumbler' => 'Botol & Perlengkapan Makan',
-      _ => 'Lainnya',
-    };
-  }
-
-  static DateTime? _dateFor(String label) {
-    final parts = label.split(' ');
-    if (parts.length != 3) return null;
-    const months = {
-      'Januari': 1,
-      'Februari': 2,
-      'Maret': 3,
-      'April': 4,
-      'Mei': 5,
-      'Juni': 6,
-      'Juli': 7,
-      'Agustus': 8,
-      'September': 9,
-      'Oktober': 10,
-      'November': 11,
-      'Desember': 12,
-    };
-    final day = int.tryParse(parts[0]);
-    final month = months[parts[1]];
-    final year = int.tryParse(parts[2]);
-    if (day == null || month == null || year == null) return null;
-    return DateTime(year, month, day);
-  }
-
   Future<List<Item>> fetchItems({
     bool simulateError = false,
     String? viewerId,
@@ -252,10 +63,10 @@ class ItemRepository {
     if (ApiClient.instance.isConfigured) {
       try {
         final remote = await ApiClient.instance.fetchReports();
-        hydrateItems(remote);
-        for (final item in remote) {
-          onItemPersisted?.call(item);
-        }
+        items
+          ..clear()
+          ..addAll(remote);
+        onAllItemsReplaced?.call(remote);
         return visibleItemsFor(viewerId);
       } catch (e) {
         debugPrint('ItemRepository.fetchItems remote fallback: $e');
@@ -270,6 +81,7 @@ class ItemRepository {
     return items
         .where(
           (item) =>
+              !isDirectClaimMirrorId(item.id) &&
               item.status != ReportStatus.removed &&
               (item.status != ReportStatus.expired ||
                   item.isOwnedBy(viewerId)),
@@ -282,7 +94,9 @@ class ItemRepository {
     final owned = items
         .where(
           (item) =>
-              item.isOwnedBy(userId) && item.status != ReportStatus.removed,
+              !isDirectClaimMirrorId(item.id) &&
+              item.isOwnedBy(userId) &&
+              item.status != ReportStatus.removed,
         )
         .toList();
     owned.sort((a, b) {
@@ -315,7 +129,7 @@ class ItemRepository {
         'lagi. Isian Anda sudah disimpan sebagai draf.',
       );
     }
-    if (ApiClient.instance.isConfigured) {
+    if (ApiClient.instance.isConfigured && AppSession.accessToken != null) {
       try {
         final created = await ApiClient.instance.createReport(item);
         items.removeWhere((existing) => existing.id == created.id);
@@ -364,7 +178,7 @@ class ItemRepository {
         'Koneksi terputus saat menyimpan perubahan. Coba lagi.',
       );
     }
-    if (ApiClient.instance.isConfigured) {
+    if (ApiClient.instance.isConfigured && AppSession.accessToken != null) {
       try {
         final remote = await ApiClient.instance.updateReport(edited);
         final index = items.indexWhere((entry) => entry.id == remote.id);
