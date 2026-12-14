@@ -1,0 +1,47 @@
+Find!t — Aplikasi Pelaporan & Pencarian Barang Hilang Kampus Universitas Andalas
+Kelompok 4 | Pemrograman Mobile (PMOB-A) | Sistem Informasi, FTI Universitas Andalas
+
+📌 TENTANG APLIKASI
+Find!t adalah aplikasi Android Lost & Found terpusat khusus sivitas akademika Universitas Andalas (Kampus Limau Manis). Aplikasi ini dibangun untuk menggantikan penyebaran info barang hilang yang tersebar di grup WhatsApp/media sosial, sekaligus mencegah laporan palsu dan potensi pemerasan di luar aplikasi.
+
+🔐 KEUNGGULAN & ARSITEKTUR
+• Single Role Sivitas Unand + Whitelist Domain (@student.unand.ac.id, @it.unand.ac.id, @unand.ac.id) + Verifikasi OTP Email Asli + NIM/NIP Wajib
+• Tanpa Firebase Database: 100% penyimpanan data menggunakan MySQL 8 (26 tabel) via Node.js Express + SQLite (sqflite) & flutter_secure_storage lokal
+• Firebase hanya digunakan untuk Push Notification (FCM)
+• Tanpa WhatsApp (Anti-Pemerasan): Chat serah terima hanya terbuka setelah klaim diverifikasi penemu, bersifat permanen (tidak dapat dihapus), dilengkapi Banner Anti-Pemerasan, Laporkan Pengguna, dan Direct Reply dari notifikasi Android
+
+👥 ANGGOTA KELOMPOK 4
+1. Muhammad Arrasyid (2411522027)
+2. Akbar Rivan Putra (241152011)
+3. Martia Perdana Putri (2411522019)
+
+🔗 REPOSITORY SOURCE CODE (TANPA KOMENTAR)
+https://github.com/AcidSI/PMOB-A-KEL-4
+
+⏱️ TIMESTAMPS DEMO FITUR PER MODUL
+00:00 Pembukaan, Permasalahan & Arsitektur Sistem Find!t
+
+--- MODUL 1: AUTENTIKASI OTP, PROFIL & PELAPORAN BARANG (CRUD) ---
+01:30 Registrasi 2 Tahap (Whitelist Domain Unand & Verifikasi OTP Email Asli)
+02:15 Pengisian Data Akun (Nama Lengkap, NIM/NIP Wajib, Kata Sandi) & Login
+02:45 Lupa Kata Sandi via OTP Email & Halaman Profil
+03:10 Buat Laporan Barang (Kamera/Galeri, Editor Blur Foto Sensitif & Draf SQLite)
+03:50 Notifikasi Lokal Modul 1 (Laporan Terbit) & Kelola Laporan (Edit, Riwayat Edit, Soft Delete)
+
+--- MODUL 2: PENCARIAN, PETA KAMPUS & DETEKSI LOKASI (GPS) ---
+04:20 Beranda, Pencarian Kata Kunci, Filter Kategori & Jenis Laporan
+04:55 Peta Kampus Universitas Andalas Interaktif (OpenStreetMap & Marker Lost/Found)
+05:25 Fitur GPS Lokasi Saya, Filter Radius <= 500m & Notifikasi Lokal Radius Modul 2
+05:55 Pemilih Lokasi Peta di Form Lapor (Integrasi Modul 2: Cari Gedung H & Tarik Marker Fakultas Farmasi)
+
+--- MODUL 3: MATCHING OTOMATIS, KLAIM, CHAT ANTI-PEMERASAN & FCM (2 HP REAL-TIME) ---
+06:25 Matching Otomatis (Perhitungan Skor Kecocokan Teks, Lokasi, Waktu & Kategori)
+06:55 Pengajuan Klaim Tanpa WhatsApp (Verifikasi Ciri Rahasia)
+07:25 Push Notification FCM ke HP Penemu & Persetujuan Klaim (+ Opsi Batalkan Persetujuan)
+08:05 Ruang Chat Serah Terima Terverifikasi, Banner Anti-Pemerasan & Laporkan Pengguna
+08:35 Push Notification FCM Chat & Balas Langsung (Direct Reply) dari Luar Aplikasi
+09:05 Riwayat Chat Permanen (Bukti Audit) & Konfirmasi Serah Terima 2 Pihak (Status Resolved)
+
+09:40 Penutup & Kesimpulan
+
+#Flutter #Android #NodeJS #MySQL #UniversitasAndalas #FindIt #PemrogramanMobile #LostAndFound
