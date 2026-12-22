@@ -176,7 +176,7 @@ void main() {
     );
   });
 
-  test('verified-only immutable chat, abuse reporting, and resolution work', () {
+  test('verified-only immutable chat and abuse reporting work', () {
     final service = serviceWithPair();
     final match = service.visibleMatches.single;
     final claim = service.submitClaim(
@@ -242,15 +242,62 @@ void main() {
       ),
       throwsA(isA<StateError>()),
     );
+  });
 
-    service.confirmResolution(claimId: claim.id, userId: claimantId);
+  test('both parties must confirm before reports are resolved', () async {
+    final service = serviceWithPair();
+    final match = service.visibleMatches.single;
+    final claim = service.submitClaim(
+      matchId: match.id,
+      claimantId: claimantId,
+      emailVerified: true,
+      answers: 'Stiker dekat engsel kiri',
+      reason: 'Laptop saya hilang.',
+      evidence: '',
+      now: eventDate,
+    );
+    service.decideClaim(
+      claimId: claim.id,
+      ownerId: ownerId,
+      approve: true,
+      now: eventDate,
+    );
+
+    await service.confirmResolution(claimId: claim.id, userId: claimantId);
     expect(service.items.first.status, ReportStatus.inVerification);
-    service.confirmResolution(claimId: claim.id, userId: ownerId);
+    await service.confirmResolution(claimId: claim.id, userId: ownerId);
     expect(
       service.items.map((item) => item.status),
       everyElement(ReportStatus.resolved),
     );
   });
+
+  test(
+    'matching notifications are not repeated when server match IDs differ',
+    () {
+      final service = serviceWithPair();
+      expect(service.notifications, hasLength(2));
+
+      final localMatch = service.matches.single;
+      service.matches
+        ..clear()
+        ..add(
+          ItemMatch(
+            id: 'server-generated-id',
+            lostItemId: localMatch.lostItemId,
+            foundItemId: localMatch.foundItemId,
+            textScore: localMatch.textScore,
+            locationScore: localMatch.locationScore,
+            timeScore: localMatch.timeScore,
+            categoryMultiplier: localMatch.categoryMultiplier,
+            score: localMatch.score,
+          ),
+        );
+
+      service.refreshMatches(now: eventDate);
+      expect(service.notifications, hasLength(2));
+    },
+  );
 
   test('cancelled claim reopens report and dismissed match is hidden', () {
     final service = serviceWithPair();

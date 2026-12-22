@@ -271,6 +271,9 @@ class MatchingService {
   void refreshMatches({DateTime? now}) {
     final currentTime = now ?? DateTime.now();
     final previous = {for (final match in matches) match.id: match};
+    final previousPairs = {
+      for (final match in matches) (match.lostItemId, match.foundItemId),
+    };
     final candidates = <ItemMatch>[];
     final acceptedMatches = <ItemMatch>[];
     final candidateCounts = <String, int>{};
@@ -331,7 +334,7 @@ class MatchingService {
       candidateCounts[match.lostItemId] = lostCount + 1;
       candidateCounts[match.foundItemId] = foundCount + 1;
 
-      if (!previous.containsKey(match.id)) {
+      if (!previousPairs.contains((match.lostItemId, match.foundItemId))) {
         _notifyMatchOwners(match, currentTime);
       }
       match.status = _statusForMatch(match, previous[match.id]);
@@ -767,20 +770,13 @@ class MatchingService {
       onMatchStatePersisted?.call(match.id, MatchStatus.viewed);
     }
     onClaimPersisted?.call(claim);
-    if (ApiClient.instance.isConfigured) {
-      unawaited(
-        ApiClient.instance.confirmResolution(claimId).catchError((Object e) {
-          debugPrint('MatchingService.confirmResolution remote failed: $e');
-        }),
-      );
-    }
   }
 
-  void confirmResolution({
+  Future<void> confirmResolution({
     required String claimId,
     required String userId,
     DateTime? now,
-  }) {
+  }) async {
     final claim = claimById(claimId);
     if (claim == null || claim.status != ClaimStatus.approved) {
       throw StateError(
@@ -792,47 +788,55 @@ class MatchingService {
     if (found == null || lost == null) {
       throw StateError('Laporan pasangan klaim tidak ditemukan.');
     }
-    if (userId == claim.claimantId) {
-      claim.claimantConfirmedResolution = true;
-    } else if (userId == found.ownerId) {
-      claim.ownerConfirmedResolution = true;
-    } else {
+    final isClaimant = userId == claim.claimantId;
+    final isOwner = userId == found.ownerId;
+    if (!isClaimant && !isOwner) {
       throw StateError(
         'Hanya kedua pihak yang dapat mengonfirmasi serah terima.',
       );
+    }
+
+    final wasResolved =
+        claim.claimantConfirmedResolution && claim.ownerConfirmedResolution;
+    if (ApiClient.instance.isConfigured) {
+      final remoteClaim = await ApiClient.instance.confirmResolution(claimId);
+      claim.claimantConfirmedResolution =
+          remoteClaim.claimantConfirmedResolution;
+      claim.ownerConfirmedResolution = remoteClaim.ownerConfirmedResolution;
+    } else {
+      if (isClaimant) {
+        claim.claimantConfirmedResolution = true;
+      } else {
+        claim.ownerConfirmedResolution = true;
+      }
     }
     if (claim.claimantConfirmedResolution && claim.ownerConfirmedResolution) {
       found.status = ReportStatus.resolved;
       lost.status = ReportStatus.resolved;
       onItemStatusChanged?.call(found);
       onItemStatusChanged?.call(lost);
-      _addNotification(
-        claim.claimantId,
-        'Laporan selesai',
-        '${found.nameItem} telah dikonfirmasi diterima oleh kedua pihak.',
-        now ?? DateTime.now(),
-        matchId: claim.matchId,
-        claimId: claim.id,
-        itemId: found.id,
-      );
-      _addNotification(
-        found.ownerId,
-        'Laporan selesai',
-        '${found.nameItem} telah dikonfirmasi diterima oleh kedua pihak.',
-        now ?? DateTime.now(),
-        matchId: claim.matchId,
-        claimId: claim.id,
-        itemId: found.id,
-      );
+      if (!wasResolved) {
+        _addNotification(
+          claim.claimantId,
+          'Laporan selesai',
+          '${found.nameItem} telah dikonfirmasi diterima oleh kedua pihak.',
+          now ?? DateTime.now(),
+          matchId: claim.matchId,
+          claimId: claim.id,
+          itemId: found.id,
+        );
+        _addNotification(
+          found.ownerId,
+          'Laporan selesai',
+          '${found.nameItem} telah dikonfirmasi diterima oleh kedua pihak.',
+          now ?? DateTime.now(),
+          matchId: claim.matchId,
+          claimId: claim.id,
+          itemId: found.id,
+        );
+      }
     }
     onClaimPersisted?.call(claim);
-    if (ApiClient.instance.isConfigured) {
-      unawaited(
-        ApiClient.instance.confirmResolution(claimId).catchError((Object e) {
-          debugPrint('MatchingService.confirmResolution remote failed: $e');
-        }),
-      );
-    }
   }
 
   UserAbuseReport revokeApprovedClaim({

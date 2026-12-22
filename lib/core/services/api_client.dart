@@ -527,14 +527,21 @@ class ApiClient {
     _decodeResponse(res);
   }
 
-  Future<void> confirmResolution(String claimId) async {
+  Future<Claim> confirmResolution(String claimId) async {
     final res = await http
         .post(
           _uri('/api/claims/$claimId/confirm-resolution'),
           headers: _headers(),
         )
         .timeout(_timeout);
-    _decodeResponse(res);
+    final json = _decodeResponse(res);
+    final rawClaim = json['claim'];
+    if (rawClaim is! Map<String, dynamic>) {
+      throw const FormatException(
+        'Respons konfirmasi serah terima tidak berisi data klaim.',
+      );
+    }
+    return _claimFromJson(rawClaim);
   }
 
   Future<List<ClaimComment>> fetchComments(String claimId) async {

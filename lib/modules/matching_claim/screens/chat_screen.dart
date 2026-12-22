@@ -303,14 +303,22 @@ class _ChatScreenState extends State<ChatScreen> {
     );
     if (confirmed != true || !mounted) return;
     try {
-      widget.service.confirmResolution(
+      await widget.service.confirmResolution(
         claimId: claim.id,
         userId: AppSession.userId ?? '',
       );
+      if (!mounted) return;
       setState(() => _errorMessage = null);
       AppSnack.success(context, 'Konfirmasi serah terima berhasil dicatat.');
     } on StateError catch (e) {
+      if (!mounted) return;
       setState(() => _errorMessage = e.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(
+        () => _errorMessage =
+            'Konfirmasi gagal disimpan. Periksa koneksi lalu coba lagi.',
+      );
     }
   }
 

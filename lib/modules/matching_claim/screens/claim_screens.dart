@@ -290,15 +290,23 @@ class _ClaimReviewScreenState extends State<ClaimReviewScreen> {
     }
   }
 
-  void _confirmResolution(Claim claim) {
+  Future<void> _confirmResolution(Claim claim) async {
     try {
-      widget.service.confirmResolution(
+      await widget.service.confirmResolution(
         claimId: claim.id,
         userId: AppSession.userId ?? '',
       );
+      if (!mounted) return;
       setState(() => _errorMessage = null);
     } on StateError catch (error) {
+      if (!mounted) return;
       setState(() => _errorMessage = error.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(
+        () => _errorMessage =
+            'Konfirmasi gagal disimpan. Periksa koneksi lalu coba lagi.',
+      );
     }
   }
 
